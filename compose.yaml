@@ -1,0 +1,10 @@
+services:
+  youtube-stat-keeper:
+    build: .
+    environment:
+      - YouTube__ApiKey=${YOUTUBE_API_KEY}
+      - VideoSource__Url=${VIDEO_SOURCE_URL}
+      - Collection__TimeKst=${COLLECTION_TIME_KST:-00:00}
+    volumes:
+      - ./var:/app/data
+    restart: unless-stopped

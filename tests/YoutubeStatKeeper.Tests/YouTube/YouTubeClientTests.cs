@@ -1,0 +1,21 @@
+using YoutubeStatKeeper.Core.YouTube;
+
+namespace YoutubeStatKeeper.Tests.YouTube;
+
+public class YouTubeClientTests
+{
+    [Test]
+    [Arguments(null, 0)]
+    [Arguments("", 0)]
+    [Arguments("PT1H2M3S", 3723)]
+    [Arguments("PT0S", 0)]
+    [Arguments("PT1M", 60)]
+    [Arguments("PT2H", 7200)]
+    [Arguments("invalid", 0)]
+    [Arguments("P1D", 86400)]
+    public async Task ParseDuration_Various(string? input, int expected)
+    {
+        var result = YouTubeClient.ParseDuration(input);
+        await Assert.That(result).IsEqualTo(expected);
+    }
+}

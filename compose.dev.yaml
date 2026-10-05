@@ -1,0 +1,45 @@
+services:
+  youtube-stat-keeper:
+    image: youtube-stat-keeper:dev
+    build:
+      dockerfile: Dockerfile.dev
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://0.0.0.0:8080
+      # dotnet watch가 cwd를 프로젝트 디렉터리로 바꾸므로 상대 경로 기본 DB 경로가 src/ 아래에 생성됨 — 마운트된 볼륨 경로로 고정
+      - ConnectionStrings__Default=Data Source=/app/data/youtube-stat-keeper.db
+    volumes:
+      - ./src:/app/src
+      - nuget-cache:/home/ubuntu/.nuget
+      # 컨테이너 빌드 산출물(obj/bin) 전용 — 호스트 repo의 obj를 공유하지 않는다
+      - artifacts:/artifacts
+    ports:
+      - "${DEV_PORT:-8080}:8080"
+
+  # 강제 재수집용 원샷 서비스 — `docker compose up collect-now`로 실행.
+  # watch 대신 dotnet run으로 띄워 수집 완료 후 프로세스가 바로 종료되게 한다.
+  # profiles(ops) 지정으로 전체 기동(docker compose up -d)에서는 제외된다.
+  collect-now:
+    # entrypoint/command만 다른 런타임 변형이므로 이미지를 공유한다.
+    # build를 남겨두는 이유: 이미지가 없는 상태에서 `docker compose up collect-now`만 실행해도 동작해야 한다.
+    image: youtube-stat-keeper:dev
+    build:
+      dockerfile: Dockerfile.dev
+    profiles: ["ops"]
+    entrypoint: dotnet run --project src/YoutubeStatKeeper.Service --no-launch-profile --artifacts-path /artifacts --
+    command: ["--collect-now"]
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      # 위와 동일하게 고정 — DB 경로가 프로세스 cwd에 의존하지 않도록 함
+      - ConnectionStrings__Default=Data Source=/app/data/youtube-stat-keeper.db
+      - YouTube__ApiKey=${YOUTUBE_API_KEY}
+      - VideoSource__Url=${VIDEO_SOURCE_URL}
+    volumes:
+      - ./var:/app/data
+      - ./src:/app/src
+      - nuget-cache:/home/ubuntu/.nuget
+      - artifacts:/artifacts
+
+volumes:
+  nuget-cache:
+  artifacts:

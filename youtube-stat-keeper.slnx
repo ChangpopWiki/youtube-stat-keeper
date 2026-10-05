@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/YoutubeStatKeeper.Core/YoutubeStatKeeper.Core.csproj" />
+    <Project Path="src/YoutubeStatKeeper.Service/YoutubeStatKeeper.Service.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/YoutubeStatKeeper.Tests/YoutubeStatKeeper.Tests.csproj" />
+  </Folder>
+</Solution>

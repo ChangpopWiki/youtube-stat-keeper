@@ -1,0 +1,163 @@
+# 유튜브 메타데이터 수집 서비스 — 구현 계획서
+
+## 1. 개요
+
+추적 대상 유튜브 영상 ID 목록을 기반으로, YouTube Data API를 통해 메타데이터(정적 정보 + 통계)를 매일 수집하여 시계열로 저장하고, API로 노출한다.
+
+- 규모: 최대 수천 ~ 수만 개 영상
+- 주요 읽기 패턴: 영상별 최신 상태 조회(다수), 시계열 기반 차트(소수, 확장 예정)
+- YouTube 통계는 지나간 날짜를 다시 가져올 수 없다. 수집 누락·오염은 복구 불가능한 손실이므로, 설계 전반에서 "잘못 기록하느니 기록하지 않는다"를 우선한다.
+
+## 2. 경계 및 외부 인터페이스
+
+### Tracked Video ID Source
+
+`Task<IReadOnlyList<string>> GetTrackedVideoIdsAsync()`를 노출하는 읽기 전용 인터페이스. 호출 시점의 전체 추적 대상 ID를 반환하며, 정렬 보장은 없음. 구현체는 `VideoSource:Type`으로 선택한다.
+
+- **cargo** — MediaWiki Cargo `action=cargoquery`. `limit`/`offset`으로 전체를 페이징한다.
+  - 페이지 종료는 응답 행 수로 판단한다(빈 필드 행이나 콤마 분할로 ID 수가 행 수와 다를 수 있음).
+  - offset 페이징이 안정적이도록 `order_by`가 없으면 조회 필드로 지정한다.
+  - 응답에 `error` 키가 있거나 페이징 상한을 넘으면 실패로 처리한다. 목록을 조용히 자르지 않는다.
+- **text** — 본문을 `,`/줄바꿈으로 분할.
+
+두 구현 모두 결과를 중복 제거하고 ID 형식(`^[A-Za-z0-9_-]{11}$`)을 검증한다. 형식 불일치 항목은 경고 후 제외한다(소량의 오타가 수집 전체를 막지 않도록). 에러 페이지 본문 같은 대량 불량은 §4의 소스 이상 가드가 잡는다.
+
+추적할 channel_id는 별도 소스 없이, 매일 수집한 video의 channel_id 집합에서 자동 파생한다.
+
+### YouTube Data API
+
+`Google.Apis.YouTube.v3`. `videos.list`/`channels.list`, ID 50개 단위 배치, 요청당 1 쿼터 유닛(part 수와 무관). 이 규모에서 쿼터는 문제되지 않는다.
+
+원본 응답은 보존하지 않으므로, 나중에 필요해질 가능성이 높은 필드는 처음부터 요청·저장한다.
+
+| 대상 | part | 저장 필드 | 용도 |
+|---|---|---|---|
+| video | `snippet` | title, channel_id, channel_title, published_at, tags, description, category_id | 기본 정보 |
+| video | `contentDetails` | duration, region_restriction, is_age_restricted | 국가 차단·연령 제한은 재생/임베드 가능 여부를 좌우 |
+| video | `statistics` | view/like/comment count | 통계 |
+| video | `status` | privacy_status, embeddable, made_for_kids | 비공개는 API가 반환하지 않아 Unavailable이 되지만 일부공개(unlisted)는 반환되므로 공개와 구별하려면 필요. 아동용 지정은 댓글 비활성화(comment_count null)의 원인 |
+| video | `liveStreamingDetails` | scheduled_start_at, actual_start_at, actual_end_at | 프리미어/라이브는 published_at과 실제 공개 시각이 다르고, 공개 전에는 통계가 비어 있음 |
+| channel | `snippet` | title, description, custom_url, published_at | 기본 정보 |
+| channel | `statistics` | subscriber/view/video count, hidden_subscriber_count | subscriber_count null이 비공개 설정인지 구분 |
+
+요청하지 않는 part: `topicDetails`, `localizations`, `recordingDetails`, `player`, `paidProductPlacementDetails`. 동시 시청자 수는 실시간 값이라 일 1회 스냅샷에 무의미하고, 썸네일 URL은 video_id로 결정되며 교체를 감지하지 못하므로 저장하지 않는다.
+
+## 3. 데이터 모델 (개념 설계)
+
+정확한 컬럼 타입/제약조건은 EF Core 마이그레이션에서 확정한다. 아래는 테이블 역할과 관계 정의 수준.
+
+### `collection_runs` — 수집 실행 기록
+
+수집 1회 = 1행. `snapshot_date`(KST), `trigger`(Scheduled | Manual), `status`(Running | Succeeded | Failed | Aborted), `started_at`, `finished_at`, `error`, 소스 ID 수, 수집 영상/채널 수, 신규·메타데이터 변경·상태 전이 수, 소모 쿼터.
+
+- "오늘 수집했는가"는 오늘 `Succeeded` run 존재로 판단한다.
+- 성공·실패 모두 여기에 남는다.
+- `Running`은 동시에 하나만 존재할 수 있다(부분 유니크 인덱스). 상주 서비스와 즉시 수집 CLI의 동시 쓰기를 막는다. 프로세스 비정상 종료로 남은 `Running`은 기동 시 `Failed`로 정리한다.
+
+### `videos` — 영상의 현재 상태 (정적 + 최신 동적)
+
+§2 표의 정적 필드와 최신 통계, 수집 상태 `status`(Available | Unavailable | Untracked)를 가진다. "이 영상 지금 어떤 상태인가"에 대한 단일 진입점.
+불변식: `status` = 해당 영상 `video_status_history`의 마지막 값. 이용 불가/추적 제외 시 통계는 마지막 공개 상태를 그대로 유지한다.
+
+### `video_metadata_history` — 정적 필드 변경 스냅샷
+
+정적 필드 중 하나라도 바뀌면, `videos`의 정적 필드 전체를 복제한 행 + `recorded_date`(KST) + `run_id`를 append. 필드 단위가 아니라 스냅샷 단위로 관리하여 특정 시점의 전체 상태를 한 번의 조회로 복원 가능하게 한다.
+
+### `video_status_history` — 수집 상태 전이 로그 (append-only)
+
+`status` + `recorded_date` + `run_id`. 전이가 감지된 날에만 append. 이용 불가 시점에는 기록할 메타데이터가 없고, 메타데이터 이력에 섞으면 "메타데이터가 언제 바뀌었나" 조회가 오염되므로 분리한다.
+
+상태 판정 우선순위: 이번 소스 목록에 없음 → Untracked / 목록에 있으나 API가 반환하지 않음 → Unavailable / 그 외 → Available.
+현재 `status`와 다를 때만 append하므로 같은 날 재실행은 중복 행을 만들지 않는다.
+
+### `video_stats_daily` — 통계 시계열 (append-only)
+
+video_id + snapshot_date를 키로 view/like/comment count를 기록하고, 그 행을 마지막으로 쓴 `run_id`를 가진다. 실제 수집 시각은 `collection_runs.started_at`으로 알 수 있다(같은 날 강제 재수집이 있었다면 그 날 값은 재수집 시각 기준). 차트/시각화의 원천 데이터.
+
+### `channels` / `channel_metadata_history` / `channel_status_history` / `channel_stats_daily`
+
+영상 쪽과 동일한 방식. 다만 채널의 Untracked는 "이번 수집에서 참조하는 영상이 없음", Unavailable은 "참조되었으나 API가 반환하지 않음"을 뜻한다.
+
+## 4. 수집 설계
+
+### 스케줄링
+
+- 앱 내부 `BackgroundService`가 KST 기준 예정 시각(`Collection:TimeKst`)을 계산해 대기한다. SQLite는 단일 쓰기 주체가 적합하므로 API 서버와 같은 프로세스에 둔다.
+- 오늘 `Succeeded` run이 없고 예정 시각이 지났으면 실행한다(기동 직후 포함).
+- run이 `Failed`/`Aborted`로 끝나면 같은 KST 날짜 안에서 `Collection:RetryInterval` 간격으로, 하루 `Collection:MaxRunsPerDay`회까지 재시도한다.
+- `--collect-now`(trigger=Manual)는 오늘 성공 여부와 무관하게 1회 실행 후 종료한다.
+
+### 파이프라인: Fetch → Validate → Apply
+
+1. **Fetch** — 네트워크만, DB 쓰기 없음
+   - 소스에서 추적 대상 ID 목록 조회
+   - 50개 단위 `videos.list` → 응답의 channel_id 집합으로 50개 단위 `channels.list`
+   - 청크 단위 재시도(최대 3회, 지수 백오프). 소진되면 run 전체를 `Failed`로 끝낸다. 실패 청크를 건너뛰면 그 영상들이 Unavailable로 잘못 기록되므로 부분 진행은 하지 않는다.
+   - 결과는 메모리 스냅샷(소스 ID 목록 + 영상/채널 DTO).
+2. **Validate** — 소스 이상 가드. 다음이면 run을 `Aborted`로 끝내고 데이터는 건드리지 않는다.
+   - 소스 ID가 0개
+   - 직전 `Succeeded` run의 소스 ID 수 대비 `Collection:SourceShrinkThreshold` 미만으로 감소
+   - 의도적인 대량 제외는 `--collect-now --allow-shrink`로 1회 우회한다.
+3. **Apply** — DB만, 네트워크 없음, 단일 트랜잭션
+   - 스냅샷과 기존 행을 비교해 영상 → 채널 순으로 반영: 정적 필드 변경 시 metadata_history append, 통계는 현재 상태 갱신 + `*_stats_daily` upsert, 상태 판정 결과가 현재 `status`와 다르면 status_history append
+   - 오늘자 `*_stats_daily` 중 이번 run이 쓰지 않은 행(소스에서 빠졌거나 조회 실패한 항목)을 삭제 — 같은 날 재실행 시에만 발생
+   - run을 `Succeeded`로 갱신
+   - 기존 행은 청크 단위로 미리 읽어 항목별 조회(N+1)를 피한다.
+
+Apply는 입력(스냅샷 + DB)에 대해 결정적이므로 네트워크 없이 테스트한다. 실패 시 트랜잭션 전체가 롤백되어 다음 run이 전이를 다시 감지한다.
+
+## 5. API 설계
+
+### 데이터 접근
+
+- SQLite 로컬 파일 + WAL 모드. 배치(쓰기)와 API(읽기) 동시 접근 안전.
+- 인메모리 캐시 없이 EF Core로 직접 조회. 이 규모에서 SQLite 페이지 캐시로 충분.
+- 공개 API. 별도 인증 없음.
+- 응답은 전용 DTO로 반환한다(내비게이션 속성·내부 컬럼 비노출).
+
+### 엔드포인트
+
+- `GET /videos/{videoId}` — 현재 상태(정적 + 최신 통계)
+- `GET /videos/{videoId}/history?from=&to=` — 통계 시계열
+- `GET /videos/{videoId}/metadata-history` — 정적 필드 변경 스냅샷
+- `GET /videos/{videoId}/status-history` — 수집 상태 전이 이력
+- `GET /channels/{channelId}` (+ 동일한 `/history`, `/metadata-history`, `/status-history`)
+- `GET /collection-runs` — 최근 수집 실행 기록
+- `GET /health` — 마지막 `Succeeded` run이 기대 주기 안에 있는지
+
+수집 상태 값 집합(계약): `Available` | `Unavailable` | `Untracked`. DB에는 문자열로 저장되며, enum 멤버 rename은 저장 데이터 변경이므로 값 변경 시 마이그레이션이 필요하다.
+
+### 보류
+
+소비 측이 확정되지 않아 대량 조회(`GET /videos?ids=...` 등)는 보류한다. 한 화면에 다수 영상을 표시하는 소비자가 생기면 추가한다.
+
+## 6. 설정
+
+Options 패턴 + `ValidateOnStart`. 필수 값이 비어 있거나 형식이 틀리면 기동 시점에 실패한다.
+
+| 키 | 설명 | 기본값 |
+|---|---|---|
+| `YouTube:ApiKey` | YouTube Data API 키 | (필수) |
+| `VideoSource:Type` | `cargo` \| `text` | (필수) |
+| `VideoSource:Url` | 소스 URL | (필수) |
+| `Collection:TimeKst` | 일일 수집 시각, `HH:mm` | `00:00` |
+| `Collection:RetryInterval` | 실패 시 같은 날 재시도 간격 | `01:00:00` |
+| `Collection:MaxRunsPerDay` | 하루 최대 자동 실행 횟수 | `4` |
+| `Collection:SourceShrinkThreshold` | 직전 대비 소스 감소 허용 하한 | `0.5` |
+| `ConnectionStrings:Default` | SQLite 연결 문자열(상대 경로는 ContentRoot 기준) | `Data Source=data/youtube-stat-keeper.db` |
+
+## 7. 프로젝트 구조 (C# / .NET)
+
+- **Core** — DB 모델, EF Core DbContext(SQLite) + 마이그레이션, YouTube API 클라이언트 래퍼, Video ID Source
+- **Service** — ASP.NET Core 앱 하나. `BackgroundService` 스케줄러 + 수집 파이프라인(Fetch/Validate/Apply) + Minimal API.
+
+스키마는 EF Core Migrations로 관리하고 기동 시 적용한다.
+
+## 8. 빌드 · 배포 · 저장소 규칙
+
+- 컨테이너 이미지, 개발(amd64)·배포(ARM) 멀티아치. build 스테이지는 빌드 호스트 플랫폼에서 대상 아키텍처로 크로스 컴파일한다(`$BUILDPLATFORM` / `$TARGETARCH`).
+- 런타임은 non-root로 실행한다.
+- `.dockerignore`는 허용 목록 방식이다. 빌드 입력(`src/`, `Directory.Build.props`, `global.json`, `*.slnx`)만 열어 두므로 저장소 루트에 무엇이 생겨도 빌드 컨텍스트에 들어가지 않는다.
+- `.gitignore`에는 이 프로젝트가 생성하는 것만 적는다. IDE·개인 도구 산출물은 각자 global ignore에서 처리한다.
+- 패키지 버전은 Central Package Management(`Directory.Packages.props`)로 고정하고 와일드카드 버전은 쓰지 않는다.
+- 실제 스택 편입 방식(네트워크, 라우팅, 시크릿)은 별도 배포 설정에서 처리한다.

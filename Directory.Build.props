@@ -1,0 +1,12 @@
+<Project>
+
+  <!-- 빌드 산출물 레이아웃은 artifacts로 통일하고, 실제 저장 위치는 빌드를 수행하는 MSBuild 호스트 OS별로 분리한다.
+       project.assets.json / *.nuget.g.props / *.assets.cache에는 OS별 절대 NuGet 패키지 경로가 박히기 때문에,
+       한 디렉터리를 Windows(Windows Rider)와 리눅스(WSL/컨테이너)가 공유하면 마지막 restore가 이겨서
+       Rider가 프로젝트 모델을 로드하지 못한다. 컨테이너는 Dockerfile/compose에서 넘기는 artifacts-path가 우선 적용된다. -->
+  <PropertyGroup>
+    <ArtifactsPath Condition="'$(OS)' == 'Windows_NT'">$(MSBuildThisFileDirectory).artifacts/windows</ArtifactsPath>
+    <ArtifactsPath Condition="'$(OS)' != 'Windows_NT'">$(MSBuildThisFileDirectory).artifacts/linux</ArtifactsPath>
+  </PropertyGroup>
+
+</Project>

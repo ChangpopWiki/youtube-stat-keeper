@@ -1,0 +1,19 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0
+WORKDIR /app
+ENV DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER=true
+
+# Copy project files first for layer caching
+COPY src/YoutubeStatKeeper.Core/YoutubeStatKeeper.Core.csproj src/YoutubeStatKeeper.Core/
+COPY src/YoutubeStatKeeper.Service/YoutubeStatKeeper.Service.csproj src/YoutubeStatKeeper.Service/
+RUN dotnet restore src/YoutubeStatKeeper.Service
+
+# Copy source (will be overridden by volume mount in dev)
+COPY src/ src/
+
+# 빌드 산출물(obj/bin)을 /artifacts로 분리해 호스트 repo의 obj를 덮어쓰지 않게 한다.
+# named volume이 이 디렉터리를 대체하므로 미리 만들고 소유권을 맞춰둔다.
+RUN mkdir -p /artifacts && chown -R ubuntu:ubuntu /artifacts
+
+# Image-provided 'ubuntu' user (uid 1000) matches the host user, keeping mounted volumes user-owned
+USER ubuntu
+ENTRYPOINT ["dotnet", "watch", "run", "--project", "src/YoutubeStatKeeper.Service", "--no-launch-profile", "--artifacts-path", "/artifacts"]

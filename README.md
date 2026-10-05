@@ -1,0 +1,118 @@
+# YoutubeStatKeeper
+
+추적 대상 유튜브 영상/채널의 메타데이터와 통계를 매일 수집하여 시계열로 저장하고, REST API로 노출하는 서비스.
+
+## 기술 스택
+
+- .NET 10, ASP.NET Core Minimal API
+- EF Core + SQLite (WAL 모드)
+- YouTube Data API v3
+- Docker (Alpine 기반)
+
+## 로컬 개발
+
+### Docker (권장)
+
+```bash
+cp .env.example .env                        # 설정 채우기
+cp compose.dev.yaml compose.override.yaml   # 개발 오버라이드 활성화 (최초 1회)
+docker compose up -d
+```
+
+`compose.override.yaml`은 gitignore 대상이라 최초 1회 복사가 필요합니다. 이후에는 `docker compose up -d`가 override를 자동 병합합니다. 진실의 원천은 `compose.dev.yaml`이며, 수정 시 각자 다시 복사합니다.
+
+소스 수정 시 `dotnet watch`가 자동 재시작합니다. API는 `http://localhost:8080`에서 접근.
+
+### dotnet CLI 직접 실행
+
+```bash
+cd src/YoutubeStatKeeper.Service
+dotnet run
+```
+
+앱 기동 시 SQLite DB가 자동 생성됩니다 (`data/youtube-stat-keeper.db`).
+
+### 즉시 수집 (CLI)
+
+스케줄 대기 없이 수집을 1회 실행하고 종료합니다:
+
+```bash
+docker compose up collect-now
+```
+
+`dotnet` CLI로 직접 실행할 때는:
+
+```bash
+cd src/YoutubeStatKeeper.Service
+dotnet run -- --collect-now
+```
+
+프로덕션 컨테이너에서는 전용 서비스 없이 `docker compose run --rm youtube-stat-keeper --collect-now`로 실행합니다.
+
+오늘자 행(`video_stats_daily`/`channel_stats_daily`)을 스킵하지 않고 다시 수집합니다. 수집에 성공하면 이번 실행에서 갱신되지 않은 오늘자 행만 정리하고, 실패하면 오늘자 데이터는 그대로 둡니다.
+
+## 설정
+
+| 키 | 설명 | 기본값 |
+|----|------|--------|
+| `YouTube:ApiKey` | YouTube Data API 키 | (필수) |
+| `VideoSource:Url` | 추적할 video_id 목록을 반환하는 HTTP 엔드포인트 | (필수) |
+| `Collection:TimeKst` | 일일 수집 시각 (KST, `HH:mm` 형식) | `"00:00"` |
+| `ConnectionStrings:Default` | SQLite 연결 문자열 | `"Data Source=data/youtube-stat-keeper.db"` |
+
+### VideoSource 동작
+
+- `VideoSource:Url`에 `cargoquery`가 포함되면 Cargo 전용 소스가 동작: `cargoquery`(`{cargoquery:[{title:{Field:"id"}}]}`)를 파싱하고 `limit`/`offset`으로 자동 페이징하여 전체 ID를 수집. `fields=`에서 필드명을 자동 추론한다.
+- 그 외 URL은 plain text 폴백: 본문을 `,`, 줄바꿈으로 split하여 videoId 목록으로 사용.
+
+## Docker Compose 배포
+
+프로덕션:
+```bash
+docker compose up -d
+```
+
+### 멀티아치 빌드
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 -t youtube-stat-keeper .
+```
+
+## API 엔드포인트
+
+| 엔드포인트 | 설명 |
+|-----------|------|
+| `GET /videos/{videoId}` | 영상 현재 상태 (정적 + 최신 통계) |
+| `GET /videos/{videoId}/history?from=&to=` | 일별 통계 시계열 |
+| `GET /videos/{videoId}/metadata-history` | 정적 필드 변경 이력 |
+| `GET /videos/{videoId}/status-history` | 수집 상태 전이 이력 |
+| `GET /channels/{channelId}` | 채널 현재 상태 |
+| `GET /channels/{channelId}/history?from=&to=` | 채널 일별 통계 시계열 |
+| `GET /channels/{channelId}/metadata-history` | 채널 정적 필드 변경 이력 |
+| `GET /channels/{channelId}/status-history` | 채널 수집 상태 전이 이력 |
+
+`from`, `to` 파라미터는 `yyyy-MM-dd` 형식 (선택).
+
+## 프로젝트 구조
+
+```
+src/
+├── YoutubeStatKeeper.Core/       # 도메인 로직
+│   ├── Models/                   # EF Core 엔티티
+│   ├── Data/                     # AppDbContext
+│   ├── YouTube/                  # YouTube API 클라이언트
+│   └── VideoSource/              # Video ID Source
+└── YoutubeStatKeeper.Service/    # ASP.NET Core 앱
+    ├── Endpoints/                # Minimal API 엔드포인트
+    └── Workers/                  # BackgroundService + 스케줄
+        └── Collection/           # 수집 오케스트레이션 (upserter, 재시도, 요약 로그)
+```
+
+## 동작 방식
+
+1. `BackgroundService`가 설정된 시각(KST)에 수집을 트리거
+2. Video ID Source에서 추적 대상 ID 목록 조회
+3. YouTube API로 영상/채널 데이터 수집 (50개 단위 배치)
+4. 정적 필드 변경 시 metadata_history에 스냅샷 append
+5. 통계를 `videos`/`channels` 테이블 갱신 + `*_stats_daily`에 일별 기록
+6. 비공개/삭제된 영상은 `is_available=false` 처리, 기존 데이터 유지

@@ -1,0 +1,17 @@
+# 이 프로젝트가 생성하는 것만 적는다. IDE·OS·개인 도구 산출물은 각자 global ignore에서 처리한다.
+
+## 빌드 산출물 (Directory.Build.props의 ArtifactsPath — windows/linux 하위로 분리)
+.artifacts/
+
+## 로컬 실행 데이터 (기본 DB 경로 data/, compose 볼륨 var/)
+data/
+var/
+*.db
+*.db-shm
+*.db-wal
+
+## Secrets
+.env
+
+## Docker (compose.dev.yaml을 복사해 만드는 로컬 오버라이드)
+compose.override.yaml
