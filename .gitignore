@@ -12,6 +12,3 @@ var/
 
 ## Secrets
 .env
-
-## Docker (compose.dev.yaml을 복사해 만드는 로컬 오버라이드)
-compose.override.yaml
