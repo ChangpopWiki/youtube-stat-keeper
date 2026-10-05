@@ -10,6 +10,10 @@ services:
       - ConnectionStrings__Default=Data Source=/app/data/youtube-stat-keeper.db
     volumes:
       - ./src:/app/src
+      # 루트 빌드 설정(SDK 버전, 빌드 속성, 패키지 버전)도 이미지 재빌드 없이 반영되도록 마운트
+      - ./global.json:/app/global.json:ro
+      - ./Directory.Build.props:/app/Directory.Build.props:ro
+      - ./Directory.Packages.props:/app/Directory.Packages.props:ro
       - nuget-cache:/home/ubuntu/.nuget
       # 컨테이너 빌드 산출물(obj/bin) 전용 — 호스트 repo의 obj를 공유하지 않는다
       - artifacts:/artifacts
@@ -38,6 +42,9 @@ services:
     volumes:
       - ./var:/app/data
       - ./src:/app/src
+      - ./global.json:/app/global.json:ro
+      - ./Directory.Build.props:/app/Directory.Build.props:ro
+      - ./Directory.Packages.props:/app/Directory.Packages.props:ro
       - nuget-cache:/home/ubuntu/.nuget
       - artifacts:/artifacts
 

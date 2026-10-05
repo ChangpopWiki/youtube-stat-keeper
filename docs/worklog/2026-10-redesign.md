@@ -27,8 +27,8 @@ PLAN.md의 목표 설계로 현재 구현을 옮기는 작업 문서. 완료되�
 | `HttpVideoIdSource` 중복 미제거, ID 형식 미검증 | 에러 페이지 본문이 ID로 들어갈 수 있음 | §2 검증 |
 | Dockerfile build 스테이지가 대상 플랫폼으로 실행 | arm64 빌드가 QEMU 에뮬레이션으로 매우 느림 | §8 크로스 컴파일 |
 | 런타임 root 실행 | — | §8 non-root |
-| `.dockerignore` 제외 목록 방식 | `var/`(DB), `.idea/`, `graphify-out/` 등이 빌드 컨텍스트에 포함 | §8 허용 목록 |
-| `SQLitePCLRaw.lib.e_sqlite3` 2.1.11 취약점(NU1903, GHSA-2m69-gcr7-jv3q) | — | 패치 버전 명시 참조 |
+| `.dockerignore` 제외 목록 방식 | `var/`(DB), `.idea/`, `graphify-out/` 등이 빌드 컨텍스트에 포함 | §8 COPY 명시, `.dockerignore` 삭제 |
+| `SQLitePCLRaw.lib.e_sqlite3` 2.1.11 취약점(NU1903, GHSA-2m69-gcr7-jv3q) | — | EF 10.0.12(SQLitePCLRaw 2.1.12 의존)로 업그레이드 |
 | 테스트 패키지 와일드카드 버전(`1.6*`, `5.*`) | 재현 불가 빌드 | §8 CPM |
 
 ## 단계
@@ -41,7 +41,7 @@ PLAN.md의 목표 설계로 현재 구현을 옮기는 작업 문서. 완료되�
 | 3 | 소스: `VideoSource:Type`, Cargo 페이징/`order_by`/에러 처리, ID 검증, 소스 이상 가드 | 완료 |
 | 4 | 기존 데이터 이관 (아래) 후 이관 명령 삭제 | 완료 |
 | 5 | 설정 검증, 응답 DTO, `/collection-runs`, `/health` | 완료 |
-| 6 | Dockerfile(크로스 컴파일, restore 캐시, non-root + 볼륨 권한), `.dockerignore` 허용 목록, CPM, `SQLitePCLRaw` 패치 | 예정 |
+| 6 | Dockerfile(크로스 컴파일, restore 캐시, non-root UID/GID 1000), `.dockerignore` 삭제(COPY 명시), CPM, EF 10.0.12로 `SQLitePCLRaw` 취약점 해소 | 완료 |
 
 각 단계에서 바뀐 동작(설정 키, CLI 옵션, 엔드포인트)은 README에 함께 반영한다. 기존 `.env`에 `VIDEO_SOURCE_TYPE=cargo` 추가 필요(3단계부터 필수). `order_by`는 소스가 자동으로 붙이므로 URL 수정은 불필요.
 
@@ -68,6 +68,9 @@ PLAN.md의 목표 설계로 현재 구현을 옮기는 작업 문서. 완료되�
 6. 검증: 행 수 비교(테이블별), 표본 영상의 통계 시계열·상태 이력 대조
 
 ## 메모
+
+- BuildKit 컨텍스트 전송 확인(2026-10-05): 60MB 파일이 있는 컨텍스트에서 `COPY src/`만 하면 전송량 66B — 참조되지 않는 파일은 전송되지 않음. `.dockerignore` 대신 COPY 명시로 결정.
+- portable publish는 41MB(미사용 RID 22개의 네이티브 라이브러리 33MB 포함), musl RID별 publish는 9MB → RID별 크로스 컴파일 채택.
 
 - 실제 위키 확인(2026-10-05): `limit=5000` 요청에도 500행만 반환 — 서버 측 상한 존재. 전체 924행(500 + 424), `order_by=Id` 정상 동작.
 - `Imported` trigger는 PLAN §3에 설명을 추가함(DB에 영구히 남고 API로 노출되므로).

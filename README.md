@@ -102,6 +102,16 @@ docker compose up -d
 docker buildx build --platform linux/amd64,linux/arm64 -t youtube-stat-keeper .
 ```
 
+빌드 스테이지가 빌드 호스트에서 크로스 컴파일하므로 QEMU 없이 빌드됩니다. 컨테이너는 UID/GID 1000으로 실행되며, 마운트하는 데이터 디렉터리(`var/`)의 소유자를 이에 맞춥니다. 다른 값이 필요하면:
+
+```bash
+docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t youtube-stat-keeper .
+```
+
+### 패키지 버전
+
+패키지 버전은 `Directory.Packages.props`(Central Package Management)에서만 관리합니다. csproj에는 버전을 적지 않습니다.
+
 ## API 엔드포인트
 
 | 엔드포인트 | 설명 |

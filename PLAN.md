@@ -157,9 +157,9 @@ Options 패턴 + `ValidateOnStart`. 필수 값이 비어 있거나 형식이 틀
 
 ## 8. 빌드 · 배포 · 저장소 규칙
 
-- 컨테이너 이미지, 개발(amd64)·배포(ARM) 멀티아치. build 스테이지는 빌드 호스트 플랫폼에서 대상 아키텍처로 크로스 컴파일한다(`$BUILDPLATFORM` / `$TARGETARCH`).
-- 런타임은 non-root로 실행한다.
-- `.dockerignore`는 허용 목록 방식이다. 빌드 입력(`src/`, `Directory.Build.props`, `global.json`, `*.slnx`)만 열어 두므로 저장소 루트에 무엇이 생겨도 빌드 컨텍스트에 들어가지 않는다.
+- 컨테이너 이미지, 개발(amd64)·배포(ARM) 멀티아치. build 스테이지는 빌드 호스트 플랫폼에서 대상 아키텍처의 musl RID로 크로스 컴파일하고(`$BUILDPLATFORM` / `$TARGETARCH`), 런타임 스테이지에는 `RUN`을 두지 않아 QEMU 없이 빌드된다(GitHub Actions x64 러너 하나로 amd64·arm64 모두 빌드 가능).
+- 런타임은 non-root로 실행한다. 기본 UID/GID는 1000(배포 환경의 데이터 디렉터리 소유자)이며 빌드 인자로 바꿀 수 있다.
+- 빌드 입력은 Dockerfile의 `COPY`로 명시한다. BuildKit은 `COPY`가 참조하는 파일만 빌드 컨텍스트에서 전송하므로 `.dockerignore`는 두지 않는다. 새 빌드 입력이 생기면 Dockerfile만 고친다.
 - `.gitignore`에는 이 프로젝트가 생성하는 것만 적는다. IDE·개인 도구 산출물은 각자 global ignore에서 처리한다.
 - 패키지 버전은 Central Package Management(`Directory.Packages.props`)로 고정하고 와일드카드 버전은 쓰지 않는다.
 - 실제 스택 편입 방식(네트워크, 라우팅, 시크릿)은 별도 배포 설정에서 처리한다.
