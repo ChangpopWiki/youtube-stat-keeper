@@ -50,6 +50,7 @@
 
 수집 1회 = 1행. `snapshot_date`(KST), `trigger`(Scheduled | Manual), `status`(Running | Succeeded | Failed | Aborted), `started_at`, `finished_at`, `error`, 소스 ID 수, 수집 영상/채널 수, 신규·메타데이터 변경·상태 전이 수, 소모 쿼터.
 
+- `Imported`는 정규 trigger가 아니라, 이 설계 이전(2026-09)에 수집된 데이터를 옮기며 날짜별로 합성한 run이다. 해당 기간의 상태 이력 일부(최초 Available, 이용 불가 전이 시점)는 당시 데이터에서 추론한 값이다.
 - "오늘 수집했는가"는 오늘 `Succeeded` run 존재로 판단한다.
 - 성공·실패 모두 여기에 남는다.
 - `Running`은 동시에 하나만 존재할 수 있다(부분 유니크 인덱스). 상주 서비스와 즉시 수집 CLI의 동시 쓰기를 막는다. 프로세스 비정상 종료로 남은 `Running`은 기동 시 `Failed`로 정리한다.

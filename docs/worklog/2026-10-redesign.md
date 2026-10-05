@@ -39,13 +39,21 @@ PLAN.md의 목표 설계로 현재 구현을 옮기는 작업 문서. 완료되�
 | 1 | 스키마: EF Migrations 전환(베이스라인), `collection_runs`, 단일 `status`, `run_id`, 신규 필드. 스키마에 맞춘 최소 수정 포함 — YouTube 클라이언트 part 확장, 기존 흐름에 run 생성/완료/실패 기록, `CollectionSummaryWriter`/`collection.log`·`SchemaUpgrades` 제거, 기동 시 중단된 `Running` 정리 | 완료 |
 | 2 | 수집: Fetch/Validate/Apply 파이프라인으로 재구성, 스케줄러 재작성(같은 날 재시도, `Running` 충돌 처리) | 완료 |
 | 3 | 소스: `VideoSource:Type`, Cargo 페이징/`order_by`/에러 처리, ID 검증, 소스 이상 가드 | 완료 |
-| 4 | 기존 데이터 이관 (아래) 후 이관 명령 삭제 | 예정 |
+| 4 | 기존 데이터 이관 (아래) 후 이관 명령 삭제 | 완료 |
 | 5 | 설정 검증, 응답 DTO, `/collection-runs`, `/health` | 예정 |
 | 6 | Dockerfile(크로스 컴파일, restore 캐시, non-root + 볼륨 권한), `.dockerignore` 허용 목록, CPM, `SQLitePCLRaw` 패치 | 예정 |
 
 각 단계에서 바뀐 동작(설정 키, CLI 옵션, 엔드포인트)은 README에 함께 반영한다. 기존 `.env`에 `VIDEO_SOURCE_TYPE=cargo` 추가 필요(3단계부터 필수). `order_by`는 소스가 자동으로 붙이므로 URL 수정은 불필요.
 
 ## 기존 데이터 이관
+
+**결과 (2026-10-05 완료)**: 커밋 `1679b67`의 도구로 이관, 이후 커밋에서 도구 삭제. 원본은 `var/youtube-stat-keeper.legacy-20261005.db`로 보존(그 이전 `.bak` 2개는 삭제).
+- 합성 run 10개(2026-09-02 ~ 09-17), 영상 803·채널 179·메타데이터 이력·일별 통계 행 수와 값 모두 일치
+- 구 `video_status_history`가 비어 있었음(상태 이력 테이블이 9/12에 추가되며 기존 항목의 초기 상태 미기록) → 아래 3번 대신 추론: 첫 메타데이터 날짜에 Available, 구 이력 복사, 현재 상태와 다르면 `updated_at`(KST) 날짜에 현재 상태. 이용 불가 영상 3개는 9/09 18:48 KST 전이로 확인
+- 백필: 영상 796/803, 채널 178/179. 일부공개 영상 78개 확인
+- 이관 시점 소스는 923개(9/17의 약 800개에서 증가) → 다음 정규 수집에서 신규 영상 유입, 미반환 Available 영상 4개는 Unavailable 전이 예상
+
+**원래 계획 절차**
 
 2026-09-02부터 쌓인 개발 DB(`var/youtube-stat-keeper.db`)는 되돌릴 수 없는 통계라 보존한다. 일회성 `--import-legacy <구 DB 경로>` 명령으로 처리하고, 완료 후 명령 코드는 삭제한다.
 
@@ -62,7 +70,4 @@ PLAN.md의 목표 설계로 현재 구현을 옮기는 작업 문서. 완료되�
 ## 메모
 
 - 실제 위키 확인(2026-10-05): `limit=5000` 요청에도 500행만 반환 — 서버 측 상한 존재. 전체 924행(500 + 424), `order_by=Id` 정상 동작.
-
-- 1단계부터 구 스키마 DB로는 기동이 거부된다(`AppStartup.EnsureNotLegacySchemaAsync`). 이관 전까지 개발 실행은 `ConnectionStrings__Default`를 새 파일 경로로 지정한다. 이관 완료 후 이 검사도 이관 명령과 함께 삭제한다.
-
-- `Imported` trigger를 계약 값(`Scheduled | Manual`)에 넣을지: 이관 데이터가 남아 있는 한 DB에 존재하므로 enum에서는 지울 수 없다. PLAN §3에는 정규 값만 적고, 이관 완료 후 PLAN에 "과거 이관분은 `Imported`"를 한 줄 추가할지 그때 결정.
+- `Imported` trigger는 PLAN §3에 설명을 추가함(DB에 영구히 남고 API로 노출되므로).

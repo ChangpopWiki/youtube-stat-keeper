@@ -72,26 +72,6 @@ public class AppStartupTests : IDisposable
     }
 
     [Test]
-    public async Task InitializeDatabaseAsync_LegacyDatabaseWithoutMigrationHistory_Throws()
-    {
-        var dbPath = Path.Combine(_dir, "legacy.db");
-        var connectionString = $"Data Source={dbPath}";
-        Directory.CreateDirectory(_dir);
-
-        await using (var db = CreateDb(connectionString))
-        {
-            await db.Database.ExecuteSqlRawAsync("""CREATE TABLE "videos" ("video_id" TEXT NOT NULL PRIMARY KEY);""");
-        }
-
-        await using (var db = CreateDb(connectionString))
-        {
-            await Assert.That(async () =>
-                    await AppStartup.InitializeDatabaseAsync(connectionString, db, NullLogger.Instance))
-                .Throws<InvalidOperationException>();
-        }
-    }
-
-    [Test]
     public async Task InitializeDatabaseAsync_FreshDatabase_CreatesMigrationHistoryAndRunsTable()
     {
         var dbPath = Path.Combine(_dir, "fresh.db");

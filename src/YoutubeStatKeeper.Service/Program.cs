@@ -7,7 +7,6 @@ using YoutubeStatKeeper.Core.VideoSource;
 using YoutubeStatKeeper.Core.YouTube;
 using YoutubeStatKeeper.Service;
 using YoutubeStatKeeper.Service.Endpoints;
-using YoutubeStatKeeper.Service.LegacyImport;
 using YoutubeStatKeeper.Service.Workers;
 using YoutubeStatKeeper.Service.Workers.Collection;
 
@@ -93,17 +92,6 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
     await AppStartup.InitializeDatabaseAsync(connectionString, db, logger);
-
-    // 일회성: 구 스키마 DB를 설정된(빈) DB로 이관하고 종료. 이관 완료 후 LegacyImport와 함께 삭제한다.
-    var importIndex = Array.IndexOf(args, "--import-legacy");
-    if (importIndex >= 0)
-    {
-        if (importIndex + 1 >= args.Length)
-            throw new ArgumentException("--import-legacy 다음에 구 DB 경로가 필요합니다.");
-        await ActivatorUtilities.CreateInstance<LegacyImporter>(scope.ServiceProvider)
-            .ImportAsync(args[importIndex + 1], CancellationToken.None);
-        return;
-    }
 
     // One-shot mode: run a single collection immediately and exit (no web host, no scheduler)
     if (AppStartup.IsCollectNowRequested(args))

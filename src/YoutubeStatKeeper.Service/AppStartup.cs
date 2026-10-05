@@ -21,27 +21,10 @@ public static class AppStartup
     {
         EnsureDatabaseDirectory(connectionString, logger);
 
-        await EnsureNotLegacySchemaAsync(db, connectionString);
         await db.Database.MigrateAsync();
         await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
 
         await FailInterruptedRunsAsync(db, logger);
-    }
-
-    // 마이그레이션 도입 이전(EnsureCreated)에 만들어진 DB는 테이블이 이미 있어 MigrateAsync가 실패하거나,
-    // 더 나쁘게는 일부만 적용될 수 있으므로 기동을 거부한다.
-    private static async Task EnsureNotLegacySchemaAsync(AppDbContext db, string connectionString)
-    {
-        var tables = await db.Database
-            .SqlQueryRaw<string>("""SELECT name AS "Value" FROM sqlite_master WHERE type = 'table'""")
-            .ToListAsync();
-
-        if (tables.Contains("videos") && !tables.Contains("__EFMigrationsHistory"))
-        {
-            var dataSource = new SqliteConnectionStringBuilder(connectionString).DataSource;
-            throw new InvalidOperationException(
-                $"마이그레이션 이력이 없는 구 스키마 DB입니다: {dataSource}. 새 스키마로 이관한 뒤 사용하세요.");
-        }
     }
 
     // 프로세스가 비정상 종료되면 Running run이 남아 이후 run 생성을 막는다(동시 실행 방지 인덱스).
