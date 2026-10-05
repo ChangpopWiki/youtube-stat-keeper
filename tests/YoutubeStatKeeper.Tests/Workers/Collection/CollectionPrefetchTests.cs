@@ -2,6 +2,7 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using YoutubeStatKeeper.Core.Data;
 using YoutubeStatKeeper.Core.Models;
@@ -165,7 +166,7 @@ public class CollectionPrefetchTests : IDisposable
 
         var youTube = Substitute.For<IYouTubeClient>();
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
-            .Returns(ci => ci.Arg<IReadOnlyList<string>>().Select(id => VideoDtoFor(int.Parse(id[1..]))).ToList());
+            .Returns(ci => ci.Arg<IReadOnlyList<string>>().Select(id => VideoDtoFor(int.Parse(id[3..]))).ToList());
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns([ChannelDtoFor()]);
 
@@ -173,6 +174,7 @@ public class CollectionPrefetchTests : IDisposable
             db,
             new CollectionFetcher(source, youTube, new RetryPolicy(NullLogger<RetryPolicy>.Instance), NullLogger<CollectionFetcher>.Instance),
             new CollectionApplier(db, new VideoUpserter(db), new ChannelUpserter(db), NullLogger<CollectionApplier>.Instance),
+            Options.Create(new CollectionOptions()),
             NullLogger<CollectionService>.Instance);
     }
 
@@ -187,7 +189,7 @@ public class CollectionPrefetchTests : IDisposable
         return new AppDbContext(builder.Options);
     }
 
-    private static string VideoId(int i) => $"v{i:D3}";
+    private static string VideoId(int i) => $"vid{i:D8}";
 
     private static Video NewVideo(int i) => new()
     {

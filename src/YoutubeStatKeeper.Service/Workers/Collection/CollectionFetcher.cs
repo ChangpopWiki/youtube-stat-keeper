@@ -17,7 +17,13 @@ public class CollectionFetcher(
     // 청크 재시도가 소진되면 예외로 끝낸다. 실패한 청크를 건너뛰면 그 항목들이 Unavailable로 잘못 기록된다.
     public async Task<CollectionSnapshot> FetchAsync(CancellationToken ct)
     {
-        var sourceIds = await videoIdSource.GetTrackedVideoIdsAsync(ct);
+        var (sourceIds, invalidIds) = VideoIds.Normalize(await videoIdSource.GetTrackedVideoIdsAsync(ct));
+        if (invalidIds.Count > 0)
+        {
+            // 소량의 오타가 수집 전체를 막지 않도록 제외만 한다. 대량 불량은 SnapshotValidator가 잡는다.
+            logger.LogWarning("형식이 맞지 않는 영상 ID {Count}개를 제외했습니다. 예: {Samples}",
+                invalidIds.Count, string.Join(", ", invalidIds.Take(5)));
+        }
         logger.LogInformation("추적 중인 영상 ID {Count}개를 가져왔습니다", sourceIds.Count);
 
         var quotaUnits = 0;

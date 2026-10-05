@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using YoutubeStatKeeper.Core.Data;
 using YoutubeStatKeeper.Core.Models;
 using YoutubeStatKeeper.Core.VideoSource;
 using YoutubeStatKeeper.Core.YouTube;
+using YoutubeStatKeeper.Service.Workers;
 using YoutubeStatKeeper.Service.Workers.Collection;
 
 namespace YoutubeStatKeeper.Tests.Workers.Collection;
@@ -25,6 +27,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
             db,
             new CollectionFetcher(source, youTube, new RetryPolicy(NullLogger<RetryPolicy>.Instance), NullLogger<CollectionFetcher>.Instance),
             new CollectionApplier(db, new VideoUpserter(db), new ChannelUpserter(db), NullLogger<CollectionApplier>.Instance),
+            Options.Create(new CollectionOptions()),
             NullLogger<CollectionService>.Instance);
     }
 
@@ -70,11 +73,11 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         var source = Substitute.For<IVideoIdSource>();
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "v1" });
+            .Returns(new List<string> { "vid00000001" });
 
         var youTube = Substitute.For<IYouTubeClient>();
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
-            .Returns(new List<VideoDto> { Video("v1", "ch1") });
+            .Returns(new List<VideoDto> { Video("vid00000001", "ch1") });
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto>());
 
@@ -105,11 +108,11 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         var source = Substitute.For<IVideoIdSource>();
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "v1" });
+            .Returns(new List<string> { "vid00000001" });
 
         var youTube = Substitute.For<IYouTubeClient>();
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
-            .Returns(new List<VideoDto> { Video("v1", "ch1") });
+            .Returns(new List<VideoDto> { Video("vid00000001", "ch1") });
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto>());
 
@@ -141,11 +144,11 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         var source = Substitute.For<IVideoIdSource>();
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "v1" });
+            .Returns(new List<string> { "vid00000001" });
 
         var youTube = Substitute.For<IYouTubeClient>();
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
-            .Returns(new List<VideoDto> { Video("v1", "ch1") });
+            .Returns(new List<VideoDto> { Video("vid00000001", "ch1") });
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto> { Channel("ch1") });
 
@@ -153,11 +156,11 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         await using (var db = CreateDb())
         {
-            var video = await db.Videos.FindAsync(["v1"]);
+            var video = await db.Videos.FindAsync(["vid00000001"]);
             await Assert.That(video!.Status).IsEqualTo(CollectionStatus.Available);
 
             var videoHistory = await db.VideoStatusHistories
-                .Where(h => h.VideoId == "v1").ToListAsync();
+                .Where(h => h.VideoId == "vid00000001").ToListAsync();
             await Assert.That(videoHistory.Count).IsEqualTo(1);
             await Assert.That(videoHistory[0].Status).IsEqualTo(CollectionStatus.Available);
 
@@ -172,7 +175,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         await using (var db = CreateDb())
         {
-            await Assert.That(await db.VideoStatusHistories.CountAsync(h => h.VideoId == "v1")).IsEqualTo(1);
+            await Assert.That(await db.VideoStatusHistories.CountAsync(h => h.VideoId == "vid00000001")).IsEqualTo(1);
             await Assert.That(await db.ChannelStatusHistories.CountAsync(h => h.ChannelId == "ch1")).IsEqualTo(1);
         }
     }
@@ -187,11 +190,11 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         var source = Substitute.For<IVideoIdSource>();
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "v1" });
+            .Returns(new List<string> { "vid00000001" });
 
         var youTube = Substitute.For<IYouTubeClient>();
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
-            .Returns(new List<VideoDto> { Video("v1", "ch1") });
+            .Returns(new List<VideoDto> { Video("vid00000001", "ch1") });
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto> { Channel("ch1") });
 
@@ -201,15 +204,16 @@ public class CollectionServiceAvailabilityTests : IDisposable
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<VideoDto>());
 
-        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
+        // 반환 영상이 전부 사라지는 변화는 소스 이상 가드 대상이므로, 상태 전이 검증을 위해 우회한다.
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual, allowShrink: true);
 
         await using (var db = CreateDb())
         {
-            var video = await db.Videos.FindAsync(["v1"]);
+            var video = await db.Videos.FindAsync(["vid00000001"]);
             await Assert.That(video!.Status).IsEqualTo(CollectionStatus.Unavailable);
 
             var history = await db.VideoStatusHistories
-                .Where(h => h.VideoId == "v1")
+                .Where(h => h.VideoId == "vid00000001")
                 .OrderBy(h => h.Id).ToListAsync();
             await Assert.That(history.Count).IsEqualTo(2);
             await Assert.That(history[0].Status).IsEqualTo(CollectionStatus.Available);
@@ -221,7 +225,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         await using (var db = CreateDb())
         {
-            await Assert.That(await db.VideoStatusHistories.CountAsync(h => h.VideoId == "v1")).IsEqualTo(2);
+            await Assert.That(await db.VideoStatusHistories.CountAsync(h => h.VideoId == "vid00000001")).IsEqualTo(2);
         }
     }
 
@@ -235,11 +239,11 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         var source = Substitute.For<IVideoIdSource>();
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "v1" });
+            .Returns(new List<string> { "vid00000001" });
 
         var youTube = Substitute.For<IYouTubeClient>();
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
-            .Returns(new List<VideoDto> { Video("v1", "ch1") });
+            .Returns(new List<VideoDto> { Video("vid00000001", "ch1") });
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto> { Channel("ch1") });
 
@@ -248,20 +252,21 @@ public class CollectionServiceAvailabilityTests : IDisposable
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<VideoDto>());
 
-        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
+        // 반환 영상이 전부 사라지는 변화는 소스 이상 가드 대상이므로, 상태 전이 검증을 위해 우회한다.
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual, allowShrink: true);
 
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
-            .Returns(new List<VideoDto> { Video("v1", "ch1") });
+            .Returns(new List<VideoDto> { Video("vid00000001", "ch1") });
 
         await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
-            var video = await db.Videos.FindAsync(["v1"]);
+            var video = await db.Videos.FindAsync(["vid00000001"]);
             await Assert.That(video!.Status).IsEqualTo(CollectionStatus.Available);
 
             var history = await db.VideoStatusHistories
-                .Where(h => h.VideoId == "v1")
+                .Where(h => h.VideoId == "vid00000001")
                 .OrderBy(h => h.Id).ToListAsync();
             await Assert.That(history.Count).IsEqualTo(3);
             await Assert.That(history[2].Status).IsEqualTo(CollectionStatus.Available);
@@ -278,7 +283,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         var source = Substitute.For<IVideoIdSource>();
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "v1", "v2" });
+            .Returns(new List<string> { "vid00000001", "vid00000002" });
 
         var youTube = Substitute.For<IYouTubeClient>();
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
@@ -294,43 +299,43 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         // v2 drops out of the source list.
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "v1" });
+            .Returns(new List<string> { "vid00000001" });
 
         await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
-            var v2 = await db.Videos.FindAsync(["v2"]);
+            var v2 = await db.Videos.FindAsync(["vid00000002"]);
             await Assert.That(v2!.Status).IsEqualTo(CollectionStatus.Untracked);
 
             var history = await db.VideoStatusHistories
-                .Where(h => h.VideoId == "v2")
+                .Where(h => h.VideoId == "vid00000002")
                 .OrderBy(h => h.Id).ToListAsync();
             await Assert.That(history[^1].Status).IsEqualTo(CollectionStatus.Untracked);
 
-            var v1 = await db.Videos.FindAsync(["v1"]);
+            var v1 = await db.Videos.FindAsync(["vid00000001"]);
             await Assert.That(v1!.Status).IsEqualTo(CollectionStatus.Available);
         }
 
-        var countAfterSweep = await GetVideoHistoryCountAsync("v2");
+        var countAfterSweep = await GetVideoHistoryCountAsync("vid00000002");
 
         // Rerun must not duplicate the Untracked row.
         await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
-        await Assert.That(await GetVideoHistoryCountAsync("v2")).IsEqualTo(countAfterSweep);
+        await Assert.That(await GetVideoHistoryCountAsync("vid00000002")).IsEqualTo(countAfterSweep);
 
         // Re-adding to the source restores Available.
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "v1", "v2" });
+            .Returns(new List<string> { "vid00000001", "vid00000002" });
 
         await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
-            var v2 = await db.Videos.FindAsync(["v2"]);
+            var v2 = await db.Videos.FindAsync(["vid00000002"]);
             await Assert.That(v2!.Status).IsEqualTo(CollectionStatus.Available);
 
             var history = await db.VideoStatusHistories
-                .Where(h => h.VideoId == "v2")
+                .Where(h => h.VideoId == "vid00000002")
                 .OrderBy(h => h.Id).ToListAsync();
             await Assert.That(history[^1].Status).IsEqualTo(CollectionStatus.Available);
         }
@@ -346,14 +351,14 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         var source = Substitute.For<IVideoIdSource>();
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "v1", "v2" });
+            .Returns(new List<string> { "vid00000001", "vid00000002" });
 
         var youTube = Substitute.For<IYouTubeClient>();
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(args =>
             {
                 var ids = (IReadOnlyList<string>)args[0]!;
-                return ids.Select(id => Video(id, id == "v1" ? "ch1" : "ch2")).ToList();
+                return ids.Select(id => Video(id, id == "vid00000001" ? "ch1" : "ch2")).ToList();
             });
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(args =>
@@ -366,7 +371,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         // v2 (the only video referencing ch2) drops out.
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "v1" });
+            .Returns(new List<string> { "vid00000001" });
 
         await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
@@ -395,11 +400,11 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         var source = Substitute.For<IVideoIdSource>();
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "v1" });
+            .Returns(new List<string> { "vid00000001" });
 
         var youTube = Substitute.For<IYouTubeClient>();
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
-            .Returns(new List<VideoDto> { Video("v1", "ch1") });
+            .Returns(new List<VideoDto> { Video("vid00000001", "ch1") });
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto> { Channel("ch1") });
 

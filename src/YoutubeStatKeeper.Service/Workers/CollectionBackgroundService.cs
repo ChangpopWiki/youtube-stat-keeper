@@ -89,7 +89,7 @@ public class CollectionBackgroundService(
         var collectionService = scope.ServiceProvider.GetRequiredService<CollectionService>();
         try
         {
-            await collectionService.RunAsync(CollectionRunTrigger.Scheduled, ct);
+            await collectionService.RunAsync(CollectionRunTrigger.Scheduled, ct: ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested && ex is not CollectionAlreadyRunningException)
         {

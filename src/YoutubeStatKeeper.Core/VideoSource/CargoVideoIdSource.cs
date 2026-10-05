@@ -1,135 +1,161 @@
+using System.Collections.Specialized;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
-using Microsoft.Extensions.Configuration;
+using System.Web;
+using Microsoft.Extensions.Options;
 
 namespace YoutubeStatKeeper.Core.VideoSource;
 
+// MediaWiki Cargo action=cargoquery 결과를 전부 페이징해 ID 목록을 만든다.
+// 목록이 잘리면 빠진 영상이 모두 추적 제외로 기록되므로, 의심스러운 응답은 빈 결과가 아니라 예외로 처리한다.
 public class CargoVideoIdSource : IVideoIdSource
 {
-    private readonly HttpClient _httpClient;
-    private readonly string _url;
-    private readonly string _field;
+    internal const int DefaultLimit = 500;
 
-    public CargoVideoIdSource(HttpClient httpClient, IConfiguration configuration)
+    // 무한 페이징 방지용 안전장치. 넘으면 목록을 자르지 않고 실패한다.
+    internal const int MaxPages = 1000;
+
+    private readonly HttpClient _httpClient;
+    private readonly CargoQuery _query;
+
+    public CargoVideoIdSource(HttpClient httpClient, IOptions<VideoSourceOptions> options)
     {
         _httpClient = httpClient;
-        _url = configuration["VideoSource:Url"]
-            ?? throw new InvalidOperationException("VideoSource:Url이 설정되지 않았습니다.");
-        _field = ExtractField(_url)
-            ?? throw new InvalidOperationException("VideoSource:Url에서 필드를 추론할 수 없습니다 (fields=...). fields=Table.Field 형식이 포함되어 있는지 확인하세요.");
+        _query = CargoQuery.Parse(options.Value.Url);
+    }
 
+    // 설정 검증용. 문제가 없으면 null, 있으면 사유를 반환한다.
+    public static string? ValidateUrl(string url)
+    {
+        try
+        {
+            CargoQuery.Parse(url);
+            return null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex.Message;
+        }
     }
 
     public async Task<IReadOnlyList<string>> GetTrackedVideoIdsAsync(CancellationToken ct = default)
     {
-        var allIds = new List<string>();
-        var limit = ExtractLimit(_url) ?? 500;
-        var offset = ExtractOffset(_url) ?? 0;
+        var ids = new List<string>();
+        var offset = _query.StartOffset;
 
-        while (true)
+        for (var pages = 0; ; pages++)
         {
-            var pagedUrl = BuildCargoUrl(_url, limit, offset);
-            var response = await _httpClient.GetAsync(pagedUrl, ct);
+            if (pages >= MaxPages)
+                throw new InvalidOperationException($"Cargo 페이징이 {MaxPages}페이지를 넘었습니다 (offset {offset}). 목록을 자르지 않고 중단합니다.");
+
+            using var response = await _httpClient.GetAsync(_query.BuildPageUrl(offset), ct);
             response.EnsureSuccessStatusCode();
 
-            var content = await response.Content.ReadAsStringAsync(ct);
-            var ids = ParseCargoResponse(content, _field);
-
-            if (ids.Count == 0)
+            var page = ParseCargoResponse(await response.Content.ReadAsStringAsync(ct), _query.ResultKey);
+            if (page.RowCount == 0)
                 break;
 
-            allIds.AddRange(ids);
+            ids.AddRange(page.Ids);
 
-            if (ids.Count < limit)
-                break;
-
-            offset += limit;
-
-            if (offset > 100_000)
-                break;
-        }
-
-        return allIds.Distinct().ToList();
-    }
-
-    internal static IReadOnlyList<string> ParseCargoResponse(string json, string field)
-    {
-        var root = JsonNode.Parse(json) as JsonObject;
-        if (root is null) return [];
-        if (!root.TryGetPropertyValue("cargoquery", out var cq) || cq is not JsonArray array)
-            return [];
-
-        var ids = new List<string>();
-        foreach (var item in array)
-        {
-            if (item is not JsonObject row) continue;
-            if (!row.TryGetPropertyValue("title", out var titleNode) || titleNode is not JsonObject title) continue;
-            if (!title.TryGetPropertyValue(field, out var val) || val is null) continue;
-
-            var raw = val.ToString().Trim();
-            if (string.IsNullOrEmpty(raw)) continue;
-
-            if (raw.Contains(','))
-                ids.AddRange(raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-            else
-                ids.Add(raw);
+            // 서버가 요청한 limit보다 적게 줄 수 있으므로(최대 limit 상한 등) 실제 받은 행 수만큼 넘긴다.
+            offset += page.RowCount;
         }
 
         return ids;
     }
 
-    internal static string? ExtractField(string url)
-    {
-        var idx = url.IndexOf("fields=", StringComparison.OrdinalIgnoreCase);
-        if (idx < 0) return null;
-        var start = idx + 7;
-        var end = url.IndexOfAny(['&', '#'], start);
-        if (end < 0) end = url.Length;
-        var raw = Uri.UnescapeDataString(url[start..end]);
-        var first = raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
-        if (string.IsNullOrWhiteSpace(first)) return null;
-        var dot = first.LastIndexOf('.');
-        return dot >= 0 ? first[(dot + 1)..] : first;
-    }
+    internal sealed record CargoPage(int RowCount, IReadOnlyList<string> Ids);
 
-    internal static int? ExtractLimit(string url)
+    internal static CargoPage ParseCargoResponse(string json, string resultKey)
     {
-        var idx = url.IndexOf("limit=", StringComparison.OrdinalIgnoreCase);
-        if (idx < 0) return null;
-        var start = idx + 6;
-        var end = start;
-        while (end < url.Length && char.IsDigit(url[end])) end++;
-        return int.TryParse(url.AsSpan(start, end - start), out var v) ? v : null;
-    }
+        if (JsonNode.Parse(json) is not JsonObject root)
+            throw new InvalidOperationException("Cargo 응답이 JSON 객체가 아닙니다.");
 
-    internal static int? ExtractOffset(string url)
-    {
-        var idx = url.IndexOf("offset=", StringComparison.OrdinalIgnoreCase);
-        if (idx < 0) return null;
-        var start = idx + 7;
-        var end = start;
-        while (end < url.Length && char.IsDigit(url[end])) end++;
-        return int.TryParse(url.AsSpan(start, end - start), out var v) ? v : null;
-    }
+        // MediaWiki API는 오류도 HTTP 200으로 반환한다.
+        if (root.TryGetPropertyValue("error", out var error))
+            throw new InvalidOperationException($"Cargo API 오류: {error?.ToJsonString()}");
 
-    internal static string BuildCargoUrl(string url, int limit, int offset)
-    {
-        var hasQuery = url.Contains('?');
-        var separator = hasQuery ? "&" : "?";
+        if (!root.TryGetPropertyValue("cargoquery", out var cq) || cq is not JsonArray rows)
+            throw new InvalidOperationException("Cargo 응답에 cargoquery 배열이 없습니다.");
 
-        if (url.Contains("limit=", StringComparison.OrdinalIgnoreCase))
-            url = Regex.Replace(url, @"limit=\d+", $"limit={limit}", RegexOptions.IgnoreCase);
-        else
+        var ids = new List<string>();
+        foreach (var item in rows)
         {
-            url += $"{separator}limit={limit}";
-            separator = "&";
+            if (item is not JsonObject row) continue;
+            if (!row.TryGetPropertyValue("title", out var titleNode) || titleNode is not JsonObject title) continue;
+            if (!title.TryGetPropertyValue(resultKey, out var val) || val is null) continue;
+
+            var raw = val.ToString().Trim();
+            if (string.IsNullOrEmpty(raw)) continue;
+
+            // 한 행에 여러 ID가 콤마로 들어 있을 수 있다.
+            ids.AddRange(raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         }
 
-        if (url.Contains("offset=", StringComparison.OrdinalIgnoreCase))
-            url = Regex.Replace(url, @"offset=\d+", $"offset={offset}", RegexOptions.IgnoreCase);
-        else
-            url += $"{separator}offset={offset}";
+        return new CargoPage(rows.Count, ids);
+    }
+}
 
-        return url;
+// 설정된 cargoquery URL을 해석하고 페이지별 URL을 만든다.
+internal sealed class CargoQuery
+{
+    private readonly string _baseUrl;
+    private readonly NameValueCollection _parameters;
+
+    // 응답 JSON의 title 객체에서 ID를 읽을 키
+    public string ResultKey { get; }
+    public int StartOffset { get; }
+
+    private CargoQuery(string baseUrl, NameValueCollection parameters, string resultKey, int startOffset)
+    {
+        _baseUrl = baseUrl;
+        _parameters = parameters;
+        ResultKey = resultKey;
+        StartOffset = startOffset;
+    }
+
+    public static CargoQuery Parse(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            throw new InvalidOperationException("VideoSource:Url이 절대 URL이 아닙니다.");
+
+        var parameters = HttpUtility.ParseQueryString(uri.Query);
+
+        if (!string.Equals(parameters["action"], "cargoquery", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("VideoSource:Url에 action=cargoquery가 없습니다.");
+
+        var firstField = (parameters["fields"] ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .FirstOrDefault()
+            ?? throw new InvalidOperationException("VideoSource:Url에 fields=가 없습니다.");
+
+        // fields 항목은 "Table.Field" 또는 "Table.Field=alias" 형식이다. 응답 키는 alias가 있으면 alias, 없으면 필드명.
+        var aliasIndex = firstField.IndexOf('=');
+        var expression = aliasIndex >= 0 ? firstField[..aliasIndex].Trim() : firstField;
+        var alias = aliasIndex >= 0 ? firstField[(aliasIndex + 1)..].Trim() : null;
+        var resultKey = !string.IsNullOrEmpty(alias) ? alias : expression[(expression.LastIndexOf('.') + 1)..];
+        if (string.IsNullOrEmpty(resultKey))
+            throw new InvalidOperationException("VideoSource:Url의 fields=에서 필드명을 추론할 수 없습니다.");
+
+        // 정렬이 없으면 offset 페이징에서 행이 누락·중복될 수 있다.
+        if (string.IsNullOrWhiteSpace(parameters["order_by"]))
+            parameters["order_by"] = expression;
+
+        parameters["format"] = "json";
+
+        if (!int.TryParse(parameters["limit"], out var limit) || limit <= 0)
+            parameters["limit"] = CargoVideoIdSource.DefaultLimit.ToString();
+
+        var startOffset = int.TryParse(parameters["offset"], out var offset) && offset > 0 ? offset : 0;
+
+        var baseUrl = uri.GetLeftPart(UriPartial.Path);
+        return new CargoQuery(baseUrl, parameters, resultKey, startOffset);
+    }
+
+    public string BuildPageUrl(int offset)
+    {
+        var parameters = HttpUtility.ParseQueryString(string.Empty);
+        parameters.Add(_parameters);
+        parameters["offset"] = offset.ToString();
+        return $"{_baseUrl}?{parameters}";
     }
 }

@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 
 namespace YoutubeStatKeeper.Core.VideoSource;
 
@@ -7,16 +7,15 @@ public class HttpVideoIdSource : IVideoIdSource
     private readonly HttpClient _httpClient;
     private readonly string _url;
 
-    public HttpVideoIdSource(HttpClient httpClient, IConfiguration configuration)
+    public HttpVideoIdSource(HttpClient httpClient, IOptions<VideoSourceOptions> options)
     {
         _httpClient = httpClient;
-        _url = configuration["VideoSource:Url"]
-            ?? throw new InvalidOperationException("VideoSource:Url이 설정되지 않았습니다.");
+        _url = options.Value.Url;
     }
 
     public async Task<IReadOnlyList<string>> GetTrackedVideoIdsAsync(CancellationToken ct = default)
     {
-        var response = await _httpClient.GetAsync(_url, ct);
+        using var response = await _httpClient.GetAsync(_url, ct);
         response.EnsureSuccessStatusCode();
 
         var content = await response.Content.ReadAsStringAsync(ct);

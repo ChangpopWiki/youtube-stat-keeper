@@ -12,4 +12,7 @@ public class CollectionOptions
 
     // 하루 최대 자동(Scheduled) 실행 횟수
     public int MaxRunsPerDay { get; set; } = 4;
+
+    // 직전 성공 run 대비 소스 ID 수(및 API가 반환한 영상 수)가 이 비율 미만이면 run을 중단한다.
+    public double SourceShrinkThreshold { get; set; } = 0.5;
 }

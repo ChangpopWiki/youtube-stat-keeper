@@ -67,16 +67,27 @@ dotnet run -- --collect-now
 | 키 | 설명 | 기본값 |
 |----|------|--------|
 | `YouTube:ApiKey` | YouTube Data API 키 | (필수) |
+| `VideoSource:Type` | 소스 종류: `cargo` \| `text` | (필수) |
 | `VideoSource:Url` | 추적할 video_id 목록을 반환하는 HTTP 엔드포인트 | (필수) |
 | `Collection:TimeKst` | 일일 수집 시각 (KST, `HH:mm` 형식) | `"00:00"` |
 | `Collection:RetryInterval` | 실패 후 같은 날 재시도 간격 | `"01:00:00"` |
 | `Collection:MaxRunsPerDay` | 하루 최대 자동 실행 횟수 | `4` |
+| `Collection:SourceShrinkThreshold` | 직전 성공 대비 소스 ID 수·반환 영상 수가 이 비율 미만이면 수집 중단 | `0.5` |
 | `ConnectionStrings:Default` | SQLite 연결 문자열 | `"Data Source=data/youtube-stat-keeper.db"` |
 
 ### VideoSource 동작
 
-- `VideoSource:Url`에 `cargoquery`가 포함되면 Cargo 전용 소스가 동작: `cargoquery`(`{cargoquery:[{title:{Field:"id"}}]}`)를 파싱하고 `limit`/`offset`으로 자동 페이징하여 전체 ID를 수집. `fields=`에서 필드명을 자동 추론한다.
-- 그 외 URL은 plain text 폴백: 본문을 `,`, 줄바꿈으로 split하여 videoId 목록으로 사용.
+- `cargo`: MediaWiki `action=cargoquery` URL. `fields=`의 첫 필드에서 ID를 읽고, 빈 페이지가 나올 때까지 `offset`으로 페이징한다. `order_by`가 없으면 그 필드로 정렬을 지정한다. 응답에 `error`가 있으면 실패로 처리한다.
+- `text`: 본문을 `,`, 줄바꿈으로 split하여 videoId 목록으로 사용.
+- 두 경우 모두 중복을 제거하고 형식(11자 `[A-Za-z0-9_-]`)이 맞지 않는 항목은 경고 후 제외한다.
+
+### 소스 이상 가드
+
+소스 ID가 0개이거나, 직전 성공 수집 대비 소스 ID 수 또는 API가 반환한 영상 수가 `SourceShrinkThreshold` 미만으로 줄면 수집을 반영하지 않고 중단(`Aborted`)한다. 의도적으로 추적 목록을 크게 줄였다면 다음으로 1회 반영한다:
+
+```bash
+dotnet run -- --collect-now --allow-shrink
+```
 
 ## Docker Compose 배포
 

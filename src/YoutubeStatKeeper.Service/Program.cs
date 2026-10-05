@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using YoutubeStatKeeper.Core.Data;
 using YoutubeStatKeeper.Core.Models;
 using YoutubeStatKeeper.Core.VideoSource;
@@ -36,18 +37,23 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
 });
 
-// Video ID Source — Cargo vs. plain-text fallback, routed by URL
+// Video ID Source
+builder.Services.AddOptions<VideoSourceOptions>()
+    .BindConfiguration(VideoSourceOptions.SectionName)
+    .Validate(o => o.Type is not null, "VideoSource:Type(cargo | text)이 설정되지 않았습니다.")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.Url), "VideoSource:Url이 설정되지 않았습니다.")
+    .Validate(o => o.Type != VideoSourceType.Cargo || CargoVideoIdSource.ValidateUrl(o.Url) is null,
+        "VideoSource:Url이 올바른 cargoquery URL이 아닙니다 (action=cargoquery, fields= 필요).")
+    .ValidateOnStart();
 builder.Services.AddHttpClient<CargoVideoIdSource>();
 builder.Services.AddHttpClient<HttpVideoIdSource>();
 builder.Services.AddScoped<IVideoIdSource>(sp =>
-{
-    var config = sp.GetRequiredService<IConfiguration>();
-    var url = config["VideoSource:Url"] ?? string.Empty;
-    var isCargo = url.Contains("cargoquery", StringComparison.OrdinalIgnoreCase);
-    return isCargo
-        ? sp.GetRequiredService<CargoVideoIdSource>()
-        : sp.GetRequiredService<HttpVideoIdSource>();
-});
+    sp.GetRequiredService<IOptions<VideoSourceOptions>>().Value.Type switch
+    {
+        VideoSourceType.Cargo => sp.GetRequiredService<CargoVideoIdSource>(),
+        VideoSourceType.Text => sp.GetRequiredService<HttpVideoIdSource>(),
+        var type => throw new InvalidOperationException($"지원하지 않는 VideoSource:Type입니다: {type}")
+    });
 
 // YouTube Client
 builder.Services.AddSingleton<IYouTubeClient, YouTubeClient>();
@@ -63,6 +69,7 @@ builder.Services.AddOptions<CollectionOptions>()
     .BindConfiguration(CollectionOptions.SectionName)
     .Validate(o => o.MaxRunsPerDay >= 1, "Collection:MaxRunsPerDay는 1 이상이어야 합니다.")
     .Validate(o => o.RetryInterval > TimeSpan.Zero, "Collection:RetryInterval은 0보다 커야 합니다.")
+    .Validate(o => o.SourceShrinkThreshold is > 0 and <= 1, "Collection:SourceShrinkThreshold는 0 초과 1 이하여야 합니다.")
     .ValidateOnStart();
 builder.Services.AddHostedService<CollectionBackgroundService>();
 
@@ -92,7 +99,10 @@ using (var scope = app.Services.CreateScope())
         logger.LogInformation("즉시 수집을 실행합니다 ({Arg})", AppStartup.CollectNowArg);
         try
         {
-            await scope.ServiceProvider.GetRequiredService<CollectionService>().RunAsync(CollectionRunTrigger.Manual);
+            var run = await scope.ServiceProvider.GetRequiredService<CollectionService>()
+                .RunAsync(CollectionRunTrigger.Manual, AppStartup.IsAllowShrinkRequested(args));
+            if (run?.Status == CollectionRunStatus.Aborted)
+                Environment.ExitCode = 1;
         }
         catch (Exception ex)
         {

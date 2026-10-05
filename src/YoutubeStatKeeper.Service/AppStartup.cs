@@ -12,6 +12,11 @@ public static class AppStartup
 
     public static bool IsCollectNowRequested(string[] args) => args.Contains(CollectNowArg);
 
+    // --collect-now와 함께 쓰며, 소스 이상 가드를 1회 우회한다.
+    public const string AllowShrinkArg = "--allow-shrink";
+
+    public static bool IsAllowShrinkRequested(string[] args) => args.Contains(AllowShrinkArg);
+
     public static async Task InitializeDatabaseAsync(string connectionString, AppDbContext db, ILogger logger)
     {
         EnsureDatabaseDirectory(connectionString, logger);

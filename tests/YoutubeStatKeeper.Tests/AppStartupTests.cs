@@ -29,6 +29,23 @@ public class AppStartupTests : IDisposable
     }
 
     [Test]
+    public async Task IsAllowShrinkRequested_Present_ReturnsTrue()
+    {
+        await Assert.That(AppStartup.IsAllowShrinkRequested(["--allow-shrink"])).IsTrue();
+        await Assert.That(AppStartup.IsAllowShrinkRequested(["--collect-now", "--allow-shrink"])).IsTrue();
+        await Assert.That(AppStartup.AllowShrinkArg).IsEqualTo("--allow-shrink");
+    }
+
+    [Test]
+    public async Task IsAllowShrinkRequested_AbsentOrDifferent_ReturnsFalse()
+    {
+        await Assert.That(AppStartup.IsAllowShrinkRequested([])).IsFalse();
+        await Assert.That(AppStartup.IsAllowShrinkRequested(["--collect-now"])).IsFalse();
+        await Assert.That(AppStartup.IsAllowShrinkRequested(["allow-shrink"])).IsFalse();
+        await Assert.That(AppStartup.IsAllowShrinkRequested(["--allow-shrink=true"])).IsFalse();
+    }
+
+    [Test]
     public async Task InitializeDatabaseAsync_CreatesMissingDirectoryAndDatabase()
     {
         var dbPath = Path.Combine(_dir, "nested", "test.db");

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using YoutubeStatKeeper.Core.Data;
 using YoutubeStatKeeper.Core.Models;
@@ -20,12 +21,16 @@ public class CollectionServiceRunTests : IDisposable
             .Options);
 
     private CollectionService CreateService(IVideoIdSource source, IYouTubeClient youTube)
+        => CreateService(source, youTube, new CollectionOptions());
+
+    private CollectionService CreateService(IVideoIdSource source, IYouTubeClient youTube, CollectionOptions collectionOptions)
     {
         var db = CreateDb();
         return new CollectionService(
             db,
             new CollectionFetcher(source, youTube, new RetryPolicy(NullLogger<RetryPolicy>.Instance), NullLogger<CollectionFetcher>.Instance),
             new CollectionApplier(db, new VideoUpserter(db), new ChannelUpserter(db), NullLogger<CollectionApplier>.Instance),
+            Options.Create(collectionOptions),
             NullLogger<CollectionService>.Instance);
     }
 
@@ -81,7 +86,7 @@ public class CollectionServiceRunTests : IDisposable
     {
         await MigrateAsync();
 
-        await CreateService(SourceOf("v1", "v2"), CreateYouTube()).RunAsync(CollectionRunTrigger.Scheduled);
+        await CreateService(SourceOf("vid00000001", "vid00000002"), CreateYouTube()).RunAsync(CollectionRunTrigger.Scheduled);
 
         await using var db = CreateDb();
         var run = await db.CollectionRuns.SingleAsync();
@@ -106,7 +111,7 @@ public class CollectionServiceRunTests : IDisposable
     public async Task RunAsync_SecondNonForcedRunSameDay_IsSkipped()
     {
         await MigrateAsync();
-        var source = SourceOf("v1");
+        var source = SourceOf("vid00000001");
         var youTube = CreateYouTube();
 
         await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Scheduled);
@@ -125,7 +130,7 @@ public class CollectionServiceRunTests : IDisposable
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns<IReadOnlyList<ChannelDto>>(_ => throw new InvalidOperationException("boom"));
 
-        await Assert.That(async () => await CreateService(SourceOf("v1"), youTube).RunAsync(CollectionRunTrigger.Manual))
+        await Assert.That(async () => await CreateService(SourceOf("vid00000001"), youTube).RunAsync(CollectionRunTrigger.Manual))
             .Throws<InvalidOperationException>();
 
         await using var db = CreateDb();
@@ -144,8 +149,8 @@ public class CollectionServiceRunTests : IDisposable
         await MigrateAsync();
         var youTube = CreateYouTube();
 
-        await CreateService(SourceOf("v1", "v2"), youTube).RunAsync(CollectionRunTrigger.Manual);
-        await CreateService(SourceOf("v1"), youTube).RunAsync(CollectionRunTrigger.Manual);
+        await CreateService(SourceOf("vid00000001", "vid00000002"), youTube).RunAsync(CollectionRunTrigger.Manual);
+        await CreateService(SourceOf("vid00000001"), youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using var db = CreateDb();
         var runs = await db.CollectionRuns.OrderBy(r => r.Id).ToListAsync();
@@ -153,7 +158,7 @@ public class CollectionServiceRunTests : IDisposable
 
         var stats = await db.VideoStatsDailies.Where(s => s.SnapshotDate == KstDate.Today).ToListAsync();
         await Assert.That(stats.Count).IsEqualTo(1);
-        await Assert.That(stats[0].VideoId).IsEqualTo("v1");
+        await Assert.That(stats[0].VideoId).IsEqualTo("vid00000001");
         await Assert.That(stats[0].RunId).IsEqualTo(runs[1].Id);
     }
 
@@ -163,25 +168,25 @@ public class CollectionServiceRunTests : IDisposable
         await MigrateAsync();
         var youTube = CreateYouTube();
 
-        await CreateService(SourceOf("v1", "v2"), youTube).RunAsync(CollectionRunTrigger.Manual);
+        await CreateService(SourceOf("vid00000001", "vid00000002"), youTube).RunAsync(CollectionRunTrigger.Manual);
 
         // v2: 소스에는 있지만 API가 반환하지 않음 -> Unavailable
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(args => ((IReadOnlyList<string>)args[0]!)
-                .Where(id => id != "v2").Select(id => Video(id, "ch1")).ToList());
-        await CreateService(SourceOf("v1", "v2"), youTube).RunAsync(CollectionRunTrigger.Manual);
+                .Where(id => id != "vid00000002").Select(id => Video(id, "ch1")).ToList());
+        await CreateService(SourceOf("vid00000001", "vid00000002"), youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
-            await Assert.That((await db.Videos.FindAsync(["v2"]))!.Status).IsEqualTo(CollectionStatus.Unavailable);
+            await Assert.That((await db.Videos.FindAsync(["vid00000002"]))!.Status).IsEqualTo(CollectionStatus.Unavailable);
         }
 
         // v2가 소스에서도 빠지면 Untracked가 우선한다.
-        await CreateService(SourceOf("v1"), youTube).RunAsync(CollectionRunTrigger.Manual);
+        await CreateService(SourceOf("vid00000001"), youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
-            await Assert.That((await db.Videos.FindAsync(["v2"]))!.Status).IsEqualTo(CollectionStatus.Untracked);
+            await Assert.That((await db.Videos.FindAsync(["vid00000002"]))!.Status).IsEqualTo(CollectionStatus.Untracked);
         }
     }
 
@@ -201,7 +206,7 @@ public class CollectionServiceRunTests : IDisposable
             await seed.SaveChangesAsync();
         }
 
-        await Assert.That(async () => await CreateService(SourceOf("v1"), CreateYouTube()).RunAsync(CollectionRunTrigger.Manual))
+        await Assert.That(async () => await CreateService(SourceOf("vid00000001"), CreateYouTube()).RunAsync(CollectionRunTrigger.Manual))
             .Throws<CollectionAlreadyRunningException>();
 
         await using var db = CreateDb();
@@ -214,11 +219,113 @@ public class CollectionServiceRunTests : IDisposable
     {
         await MigrateAsync();
 
-        await Assert.That(async () => await CreateService(SourceOf("v1"), CreateYouTube()).RunAsync(CollectionRunTrigger.Imported))
+        await Assert.That(async () => await CreateService(SourceOf("vid00000001"), CreateYouTube()).RunAsync(CollectionRunTrigger.Imported))
             .Throws<ArgumentOutOfRangeException>();
 
         await using var db = CreateDb();
         await Assert.That(await db.CollectionRuns.CountAsync()).IsEqualTo(0);
+    }
+
+    private static string[] Ids(int from, int count) =>
+        Enumerable.Range(from, count).Select(i => $"vid{i:D8}").ToArray();
+
+    [Test]
+    public async Task RunAsync_SourceShrinksBelowThreshold_AbortsAndAppliesNothing()
+    {
+        await MigrateAsync();
+        var youTube = CreateYouTube();
+        await CreateService(SourceOf(Ids(1, 10)), youTube).RunAsync(CollectionRunTrigger.Manual);
+
+        var run = await CreateService(SourceOf(Ids(1, 4)), youTube).RunAsync(CollectionRunTrigger.Manual);
+
+        await Assert.That(run).IsNotNull();
+        await using var db = CreateDb();
+        var runs = await db.CollectionRuns.OrderBy(r => r.Id).ToListAsync();
+        await Assert.That(runs.Count).IsEqualTo(2);
+        var aborted = runs[1];
+        await Assert.That(aborted.Id).IsEqualTo(run!.Id);
+        await Assert.That(aborted.Status).IsEqualTo(CollectionRunStatus.Aborted);
+        await Assert.That(aborted.Error).IsNotNull();
+        await Assert.That(aborted.FinishedAt).IsNotNull();
+        await Assert.That(aborted.SourceCount).IsEqualTo(4);
+        await Assert.That(aborted.VideoCount).IsEqualTo(4);
+        await Assert.That(aborted.QuotaUnits).IsGreaterThan(0);
+        await Assert.That(aborted.UntrackedTransitionCount).IsEqualTo(0);
+
+        // 이전 데이터는 그대로: 소스에서 빠진 영상도 추적 제외로 바뀌지 않고, 이번 run의 통계 행도 없다.
+        await Assert.That(await db.Videos.CountAsync(v => v.Status == CollectionStatus.Untracked)).IsEqualTo(0);
+        await Assert.That(await db.VideoStatsDailies.CountAsync(s => s.RunId == aborted.Id)).IsEqualTo(0);
+        await Assert.That(await db.ChannelStatsDailies.CountAsync(s => s.RunId == aborted.Id)).IsEqualTo(0);
+        await Assert.That(await db.VideoStatusHistories.CountAsync(h => h.Status == CollectionStatus.Untracked)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task RunAsync_SourceShrinksWithAllowShrink_SucceedsAndUntracksDroppedVideos()
+    {
+        await MigrateAsync();
+        var youTube = CreateYouTube();
+        await CreateService(SourceOf(Ids(1, 10)), youTube).RunAsync(CollectionRunTrigger.Manual);
+
+        var run = await CreateService(SourceOf(Ids(1, 4)), youTube).RunAsync(CollectionRunTrigger.Manual, allowShrink: true);
+
+        await Assert.That(run!.Status).IsEqualTo(CollectionRunStatus.Succeeded);
+        await Assert.That(run.Error).IsNull();
+        await using var db = CreateDb();
+        await Assert.That(await db.Videos.CountAsync(v => v.Status == CollectionStatus.Untracked)).IsEqualTo(6);
+        await Assert.That(run.UntrackedTransitionCount).IsEqualTo(6);
+    }
+
+    [Test]
+    public async Task RunAsync_ShrinkExactlyAtThreshold_Succeeds()
+    {
+        await MigrateAsync();
+        var youTube = CreateYouTube();
+        await CreateService(SourceOf(Ids(1, 10)), youTube).RunAsync(CollectionRunTrigger.Manual);
+
+        var run = await CreateService(SourceOf(Ids(1, 5)), youTube).RunAsync(CollectionRunTrigger.Manual);
+
+        await Assert.That(run!.Status).IsEqualTo(CollectionRunStatus.Succeeded);
+    }
+
+    [Test]
+    public async Task RunAsync_CustomShrinkThreshold_IsHonored()
+    {
+        await MigrateAsync();
+        var youTube = CreateYouTube();
+        await CreateService(SourceOf(Ids(1, 10)), youTube).RunAsync(CollectionRunTrigger.Manual);
+
+        var run = await CreateService(SourceOf(Ids(1, 8)), youTube, new CollectionOptions { SourceShrinkThreshold = 0.9 })
+            .RunAsync(CollectionRunTrigger.Manual);
+
+        await Assert.That(run!.Status).IsEqualTo(CollectionRunStatus.Aborted);
+    }
+
+    [Test]
+    public async Task RunAsync_ZeroSourceIds_AbortsEvenWithoutPreviousRun()
+    {
+        await MigrateAsync();
+
+        var run = await CreateService(SourceOf(), CreateYouTube()).RunAsync(CollectionRunTrigger.Manual);
+
+        await Assert.That(run!.Status).IsEqualTo(CollectionRunStatus.Aborted);
+        await Assert.That(run.Error).IsNotNull();
+        await using var db = CreateDb();
+        await Assert.That((await db.CollectionRuns.SingleAsync()).Status).IsEqualTo(CollectionRunStatus.Aborted);
+        await Assert.That(await db.Videos.CountAsync()).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task RunAsync_AbortedRun_DoesNotBlockNextRunOrCountAsPrevious()
+    {
+        await MigrateAsync();
+        var youTube = CreateYouTube();
+        await CreateService(SourceOf(Ids(1, 10)), youTube).RunAsync(CollectionRunTrigger.Manual);
+        await CreateService(SourceOf(Ids(1, 2)), youTube).RunAsync(CollectionRunTrigger.Manual); // Aborted
+
+        // 비교 기준은 Aborted run(2개)이 아니라 직전 Succeeded run(10개)이다.
+        var run = await CreateService(SourceOf(Ids(1, 4)), youTube).RunAsync(CollectionRunTrigger.Manual);
+
+        await Assert.That(run!.Status).IsEqualTo(CollectionRunStatus.Aborted);
     }
 
     public void Dispose()

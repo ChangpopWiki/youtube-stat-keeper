@@ -1,22 +1,28 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using YoutubeStatKeeper.Core.Data;
 using YoutubeStatKeeper.Core.Models;
 
 namespace YoutubeStatKeeper.Service.Workers.Collection;
 
-// run의 수명 주기를 관리한다: 시작(Running) → Fetch → Apply(Succeeded) / 실패 시 Failed.
+// run의 수명 주기를 관리한다: 시작(Running) → Fetch → Validate(이상 시 Aborted) → Apply(Succeeded) / 실패 시 Failed.
 public class CollectionService(
     AppDbContext db,
     CollectionFetcher fetcher,
     CollectionApplier applier,
+    IOptions<CollectionOptions> options,
     ILogger<CollectionService> logger)
 {
     private const int SqliteConstraintUnique = 2067;
 
     // Scheduled는 오늘 성공한 run이 있으면 건너뛰고 null을 반환한다. Manual은 항상 실행한다.
-    public async Task<CollectionRun?> RunAsync(CollectionRunTrigger trigger, CancellationToken ct = default)
+    // allowShrink는 의도적인 대량 제외를 위해 소스 이상 가드를 1회 우회한다.
+    public async Task<CollectionRun?> RunAsync(
+        CollectionRunTrigger trigger,
+        bool allowShrink = false,
+        CancellationToken ct = default)
     {
         if (trigger is not (CollectionRunTrigger.Scheduled or CollectionRunTrigger.Manual))
             throw new ArgumentOutOfRangeException(nameof(trigger), trigger, "수집은 Scheduled 또는 Manual로만 시작할 수 있습니다.");
@@ -36,6 +42,18 @@ public class CollectionService(
         try
         {
             var snapshot = await fetcher.FetchAsync(ct);
+
+            var abortReason = SnapshotValidator.Validate(
+                snapshot, await FindPreviousSucceededAsync(ct), options.Value.SourceShrinkThreshold, allowShrink);
+            if (abortReason is not null)
+            {
+                await MarkAbortedAsync(run, snapshot, abortReason, ct);
+                return run;
+            }
+
+            if (allowShrink)
+                logger.LogWarning("소스 이상 가드를 우회합니다 (run {RunId})", run.Id);
+
             await applier.ApplyAsync(run, snapshot, ct);
         }
         catch (Exception ex)
@@ -76,6 +94,27 @@ public class CollectionService(
         }
 
         return run;
+    }
+
+    private Task<CollectionRun?> FindPreviousSucceededAsync(CancellationToken ct) =>
+        db.CollectionRuns
+            .AsNoTracking()
+            .Where(r => r.Status == CollectionRunStatus.Succeeded)
+            .OrderByDescending(r => r.StartedAt)
+            .FirstOrDefaultAsync(ct);
+
+    private async Task MarkAbortedAsync(CollectionRun run, CollectionSnapshot snapshot, string reason, CancellationToken ct)
+    {
+        run.Status = CollectionRunStatus.Aborted;
+        run.FinishedAt = DateTime.UtcNow;
+        run.Error = reason;
+        run.SourceCount = snapshot.SourceIds.Count;
+        run.VideoCount = snapshot.Videos.Count;
+        run.QuotaUnits = snapshot.QuotaUnits;
+        await db.SaveChangesAsync(ct);
+
+        logger.LogWarning("소스 이상으로 수집을 중단했습니다 (run {RunId}): {Reason}. 의도한 변경이면 --collect-now --allow-shrink로 반영하세요.",
+            run.Id, reason);
     }
 
     // 실패한 수집의 변경분은 버리고 run만 실패로 기록한다.

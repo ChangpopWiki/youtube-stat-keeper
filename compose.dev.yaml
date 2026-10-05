@@ -33,6 +33,7 @@ services:
       # 위와 동일하게 고정 — DB 경로가 프로세스 cwd에 의존하지 않도록 함
       - ConnectionStrings__Default=Data Source=/app/data/youtube-stat-keeper.db
       - YouTube__ApiKey=${YOUTUBE_API_KEY}
+      - VideoSource__Type=${VIDEO_SOURCE_TYPE}
       - VideoSource__Url=${VIDEO_SOURCE_URL}
     volumes:
       - ./var:/app/data

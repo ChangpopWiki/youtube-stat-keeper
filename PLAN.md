@@ -15,7 +15,7 @@
 `Task<IReadOnlyList<string>> GetTrackedVideoIdsAsync()`를 노출하는 읽기 전용 인터페이스. 호출 시점의 전체 추적 대상 ID를 반환하며, 정렬 보장은 없음. 구현체는 `VideoSource:Type`으로 선택한다.
 
 - **cargo** — MediaWiki Cargo `action=cargoquery`. `limit`/`offset`으로 전체를 페이징한다.
-  - 페이지 종료는 응답 행 수로 판단한다(빈 필드 행이나 콤마 분할로 ID 수가 행 수와 다를 수 있음).
+  - 빈 페이지가 나올 때까지 받고, offset은 실제 받은 행 수만큼 넘긴다. 서버가 요청한 `limit`보다 적게 줄 수 있고(서버 측 상한), 파싱된 ID 수는 빈 필드 행이나 콤마 분할로 행 수와 다를 수 있다.
   - offset 페이징이 안정적이도록 `order_by`가 없으면 조회 필드로 지정한다.
   - 응답에 `error` 키가 있거나 페이징 상한을 넘으면 실패로 처리한다. 목록을 조용히 자르지 않는다.
 - **text** — 본문을 `,`/줄바꿈으로 분할.
@@ -97,6 +97,7 @@ video_id + snapshot_date를 키로 view/like/comment count를 기록하고, 그 
 2. **Validate** — 소스 이상 가드. 다음이면 run을 `Aborted`로 끝내고 데이터는 건드리지 않는다.
    - 소스 ID가 0개
    - 직전 `Succeeded` run의 소스 ID 수 대비 `Collection:SourceShrinkThreshold` 미만으로 감소
+   - 직전 `Succeeded` run 대비 API가 반환한 영상 수가 같은 비율 미만으로 감소(대량 Unavailable 방지)
    - 의도적인 대량 제외는 `--collect-now --allow-shrink`로 1회 우회한다.
 3. **Apply** — DB만, 네트워크 없음, 단일 트랜잭션
    - 스냅샷과 기존 행을 비교해 영상 → 채널 순으로 반영: 정적 필드 변경 시 metadata_history append, 통계는 현재 상태 갱신 + `*_stats_daily` upsert, 상태 판정 결과가 현재 `status`와 다르면 status_history append
@@ -143,7 +144,7 @@ Options 패턴 + `ValidateOnStart`. 필수 값이 비어 있거나 형식이 틀
 | `Collection:TimeKst` | 일일 수집 시각, `HH:mm` | `00:00` |
 | `Collection:RetryInterval` | 실패 시 같은 날 재시도 간격 | `01:00:00` |
 | `Collection:MaxRunsPerDay` | 하루 최대 자동 실행 횟수 | `4` |
-| `Collection:SourceShrinkThreshold` | 직전 대비 소스 감소 허용 하한 | `0.5` |
+| `Collection:SourceShrinkThreshold` | 직전 성공 대비 소스 ID 수·반환 영상 수의 허용 하한 | `0.5` |
 | `ConnectionStrings:Default` | SQLite 연결 문자열(상대 경로는 ContentRoot 기준) | `Data Source=data/youtube-stat-keeper.db` |
 
 ## 7. 프로젝트 구조 (C# / .NET)

@@ -33,4 +33,10 @@ public class CollectionOptionsTests
         await Assert.That(options.RetryInterval).IsEqualTo(TimeSpan.FromHours(1));
         await Assert.That(options.MaxRunsPerDay).IsEqualTo(4);
     }
+
+    [Test]
+    public async Task SourceShrinkThreshold_DefaultsToHalf()
+    {
+        await Assert.That(new CollectionOptions().SourceShrinkThreshold).IsEqualTo(0.5);
+    }
 }

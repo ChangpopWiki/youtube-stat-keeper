@@ -1,3 +1,4 @@
+using TUnit.Assertions.Enums;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using YoutubeStatKeeper.Core.VideoSource;
@@ -58,7 +59,7 @@ public class CollectionFetcherTests
     [Test]
     public async Task FetchAsync_120SourceIds_CallsVideosInBatchesOf50()
     {
-        var ids = Enumerable.Range(0, 120).Select(i => $"v{i}").ToList();
+        var ids = Enumerable.Range(0, 120).Select(i => $"vid{i:D8}").ToList();
         var youTube = CreateYouTube(_ => "ch1");
 
         var snapshot = await CreateFetcher(SourceOf(ids), youTube).FetchAsync(CancellationToken.None);
@@ -77,12 +78,12 @@ public class CollectionFetcherTests
     {
         var youTube = CreateYouTube(id => id switch
         {
-            "v1" or "v2" => "chA",
-            "v3" => "chB",
+            "vid00000001" or "vid00000002" => "chA",
+            "vid00000003" => "chB",
             _ => "",
         });
 
-        var snapshot = await CreateFetcher(SourceOf(["v1", "v2", "v3", "v4"]), youTube).FetchAsync(CancellationToken.None);
+        var snapshot = await CreateFetcher(SourceOf(["vid00000001", "vid00000002", "vid00000003", "vid00000004"]), youTube).FetchAsync(CancellationToken.None);
 
         await youTube.Received(1).GetChannelsAsync(
             Arg.Is<IReadOnlyList<string>>(l => l.OrderBy(x => x).SequenceEqual(new[] { "chA", "chB" })),
@@ -94,8 +95,8 @@ public class CollectionFetcherTests
     public async Task FetchAsync_QuotaUnits_IsVideoCallsPlusChannelCalls()
     {
         // 영상 120개 = 3회, 채널 60개 = 2회
-        var ids = Enumerable.Range(0, 120).Select(i => $"v{i}").ToList();
-        var youTube = CreateYouTube(id => $"ch{int.Parse(id[1..]) % 60}");
+        var ids = Enumerable.Range(0, 120).Select(i => $"vid{i:D8}").ToList();
+        var youTube = CreateYouTube(id => $"ch{int.Parse(id[3..]) % 60}");
 
         var snapshot = await CreateFetcher(SourceOf(ids), youTube).FetchAsync(CancellationToken.None);
 
@@ -123,7 +124,33 @@ public class CollectionFetcherTests
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns<IReadOnlyList<ChannelDto>>(_ => throw new InvalidOperationException("boom"));
 
-        await Assert.That(async () => await CreateFetcher(SourceOf(["v1"]), youTube).FetchAsync(CancellationToken.None))
+        await Assert.That(async () => await CreateFetcher(SourceOf(["vid00000001"]), youTube).FetchAsync(CancellationToken.None))
             .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task FetchAsync_InvalidAndDuplicateSourceIds_AreDroppedBeforeCallingYouTube()
+    {
+        var youTube = CreateYouTube(_ => "ch1");
+        var source = SourceOf(["vid00000001", "bad", " vid00000002 ", "vid00000001", "toolongvideoid1", "vid00000003"]);
+
+        var snapshot = await CreateFetcher(source, youTube).FetchAsync(CancellationToken.None);
+
+        await youTube.Received(1).GetVideosAsync(
+            Arg.Is<IReadOnlyList<string>>(l => l.SequenceEqual(new[] { "vid00000001", "vid00000002", "vid00000003" })),
+            Arg.Any<CancellationToken>());
+        await Assert.That(snapshot.SourceIds).IsEquivalentTo(new[] { "vid00000001", "vid00000002", "vid00000003" }, CollectionOrdering.Matching);
+        await Assert.That(snapshot.Videos.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task FetchAsync_AllSourceIdsInvalid_MakesNoApiCalls()
+    {
+        var youTube = CreateYouTube(_ => "ch1");
+
+        var snapshot = await CreateFetcher(SourceOf(["v1", "v2"]), youTube).FetchAsync(CancellationToken.None);
+
+        await Assert.That(snapshot.SourceIds).IsEmpty();
+        await Assert.That(youTube.ReceivedCalls()).IsEmpty();
     }
 }
