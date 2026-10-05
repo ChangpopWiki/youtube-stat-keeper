@@ -17,8 +17,8 @@ public static class ChannelEndpoints
 
     private static async Task<IResult> GetChannel(string channelId, AppDbContext db, CancellationToken ct)
     {
-        var channel = await db.Channels.FindAsync([channelId], ct);
-        return channel is null ? Results.NotFound() : Results.Ok(channel);
+        var channel = await db.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.ChannelId == channelId, ct);
+        return channel is null ? Results.NotFound() : Results.Ok(ChannelResponse.From(channel));
     }
 
     private static async Task<IResult> GetChannelHistory(
@@ -28,18 +28,15 @@ public static class ChannelEndpoints
         AppDbContext db,
         CancellationToken ct)
     {
-        var query = db.ChannelStatsDailies
-            .Where(c => c.ChannelId == channelId)
-            .OrderBy(c => c.SnapshotDate)
-            .AsQueryable();
+        var query = db.ChannelStatsDailies.AsNoTracking().Where(c => c.ChannelId == channelId);
 
         if (from.HasValue)
             query = query.Where(c => c.SnapshotDate >= from.Value);
         if (to.HasValue)
             query = query.Where(c => c.SnapshotDate <= to.Value);
 
-        var history = await query.ToListAsync(ct);
-        return Results.Ok(history);
+        var history = await query.OrderBy(c => c.SnapshotDate).ToListAsync(ct);
+        return Results.Ok(history.Select(ChannelStatsResponse.From));
     }
 
     private static async Task<IResult> GetChannelMetadataHistory(
@@ -48,12 +45,13 @@ public static class ChannelEndpoints
         CancellationToken ct)
     {
         var history = await db.ChannelMetadataHistories
+            .AsNoTracking()
             .Where(c => c.ChannelId == channelId)
             .OrderByDescending(c => c.RecordedDate)
             .ThenByDescending(c => c.Id)
             .ToListAsync(ct);
 
-        return Results.Ok(history);
+        return Results.Ok(history.Select(ChannelMetadataResponse.From));
     }
 
     private static async Task<IResult> GetChannelStatusHistory(
@@ -62,11 +60,12 @@ public static class ChannelEndpoints
         CancellationToken ct)
     {
         var history = await db.ChannelStatusHistories
+            .AsNoTracking()
             .Where(c => c.ChannelId == channelId)
             .OrderByDescending(c => c.RecordedDate)
             .ThenByDescending(c => c.Id)
             .ToListAsync(ct);
 
-        return Results.Ok(history);
+        return Results.Ok(history.Select(StatusHistoryResponse.From));
     }
 }

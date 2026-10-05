@@ -17,8 +17,8 @@ public static class VideoEndpoints
 
     private static async Task<IResult> GetVideo(string videoId, AppDbContext db, CancellationToken ct)
     {
-        var video = await db.Videos.FindAsync([videoId], ct);
-        return video is null ? Results.NotFound() : Results.Ok(video);
+        var video = await db.Videos.AsNoTracking().FirstOrDefaultAsync(v => v.VideoId == videoId, ct);
+        return video is null ? Results.NotFound() : Results.Ok(VideoResponse.From(video));
     }
 
     private static async Task<IResult> GetVideoHistory(
@@ -28,18 +28,15 @@ public static class VideoEndpoints
         AppDbContext db,
         CancellationToken ct)
     {
-        var query = db.VideoStatsDailies
-            .Where(v => v.VideoId == videoId)
-            .OrderBy(v => v.SnapshotDate)
-            .AsQueryable();
+        var query = db.VideoStatsDailies.AsNoTracking().Where(v => v.VideoId == videoId);
 
         if (from.HasValue)
             query = query.Where(v => v.SnapshotDate >= from.Value);
         if (to.HasValue)
             query = query.Where(v => v.SnapshotDate <= to.Value);
 
-        var history = await query.ToListAsync(ct);
-        return Results.Ok(history);
+        var history = await query.OrderBy(v => v.SnapshotDate).ToListAsync(ct);
+        return Results.Ok(history.Select(VideoStatsResponse.From));
     }
 
     private static async Task<IResult> GetVideoMetadataHistory(
@@ -48,12 +45,13 @@ public static class VideoEndpoints
         CancellationToken ct)
     {
         var history = await db.VideoMetadataHistories
+            .AsNoTracking()
             .Where(v => v.VideoId == videoId)
             .OrderByDescending(v => v.RecordedDate)
             .ThenByDescending(v => v.Id)
             .ToListAsync(ct);
 
-        return Results.Ok(history);
+        return Results.Ok(history.Select(VideoMetadataResponse.From));
     }
 
     private static async Task<IResult> GetVideoStatusHistory(
@@ -62,11 +60,12 @@ public static class VideoEndpoints
         CancellationToken ct)
     {
         var history = await db.VideoStatusHistories
+            .AsNoTracking()
             .Where(v => v.VideoId == videoId)
             .OrderByDescending(v => v.RecordedDate)
             .ThenByDescending(v => v.Id)
             .ToListAsync(ct);
 
-        return Results.Ok(history);
+        return Results.Ok(history.Select(StatusHistoryResponse.From));
     }
 }

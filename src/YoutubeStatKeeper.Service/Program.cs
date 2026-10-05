@@ -56,6 +56,10 @@ builder.Services.AddScoped<IVideoIdSource>(sp =>
     });
 
 // YouTube Client
+builder.Services.AddOptions<YouTubeOptions>()
+    .BindConfiguration(YouTubeOptions.SectionName)
+    .Validate(o => !string.IsNullOrWhiteSpace(o.ApiKey), "YouTube:ApiKey가 설정되지 않았습니다.")
+    .ValidateOnStart();
 builder.Services.AddSingleton<IYouTubeClient, YouTubeClient>();
 
 // Collection services
@@ -118,5 +122,9 @@ app.UseCors();
 // Map endpoints
 app.MapVideoEndpoints();
 app.MapChannelEndpoints();
+app.MapCollectionEndpoints();
 
 app.Run();
+
+// 통합 테스트(WebApplicationFactory)에서 참조
+public partial class Program;

@@ -114,8 +114,13 @@ docker buildx build --platform linux/amd64,linux/arm64 -t youtube-stat-keeper .
 | `GET /channels/{channelId}/history?from=&to=` | 채널 일별 통계 시계열 |
 | `GET /channels/{channelId}/metadata-history` | 채널 정적 필드 변경 이력 |
 | `GET /channels/{channelId}/status-history` | 채널 수집 상태 전이 이력 |
+| `GET /collection-runs?limit=` | 최근 수집 실행 기록 (기본 30, 최대 365) |
+| `GET /health` | 마지막 성공 수집이 스케줄을 따라오고 있으면 200, 아니면 503 |
 
-`from`, `to` 파라미터는 `yyyy-MM-dd` 형식 (선택).
+- `from`, `to` 파라미터는 `yyyy-MM-dd` 형식 (선택).
+- 시각(`publishedAt`, `startedAt` 등)은 UTC(ISO 8601, `Z`), 날짜(`snapshotDate`, `recordedDate`)는 KST 기준.
+- 수집 상태 `status`: `Available` | `Unavailable` | `Untracked`.
+- 이력·통계 항목의 `runId`는 `/collection-runs`의 `id`와 대응한다.
 
 ## 프로젝트 구조
 

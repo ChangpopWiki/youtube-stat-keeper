@@ -2,7 +2,7 @@ using System.Xml;
 using Google.Apis.Services;
 using Google.Apis.YouTube.v3;
 using Google.Apis.YouTube.v3.Data;
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 
 namespace YoutubeStatKeeper.Core.YouTube;
 
@@ -10,10 +10,11 @@ public class YouTubeClient : IYouTubeClient, IDisposable
 {
     private readonly YouTubeService _service;
 
-    public YouTubeClient(IConfiguration configuration)
+    public YouTubeClient(IOptions<YouTubeOptions> options)
     {
-        var apiKey = configuration["YouTube:ApiKey"]
-            ?? throw new InvalidOperationException("YouTube:ApiKey가 설정되지 않았습니다.");
+        var apiKey = options.Value.ApiKey;
+        if (string.IsNullOrWhiteSpace(apiKey))
+            throw new InvalidOperationException("YouTube:ApiKey가 설정되지 않았습니다.");
 
         _service = new YouTubeService(new BaseClientService.Initializer
         {

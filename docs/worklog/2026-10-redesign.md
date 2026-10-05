@@ -40,7 +40,7 @@ PLAN.md의 목표 설계로 현재 구현을 옮기는 작업 문서. 완료되�
 | 2 | 수집: Fetch/Validate/Apply 파이프라인으로 재구성, 스케줄러 재작성(같은 날 재시도, `Running` 충돌 처리) | 완료 |
 | 3 | 소스: `VideoSource:Type`, Cargo 페이징/`order_by`/에러 처리, ID 검증, 소스 이상 가드 | 완료 |
 | 4 | 기존 데이터 이관 (아래) 후 이관 명령 삭제 | 완료 |
-| 5 | 설정 검증, 응답 DTO, `/collection-runs`, `/health` | 예정 |
+| 5 | 설정 검증, 응답 DTO, `/collection-runs`, `/health` | 완료 |
 | 6 | Dockerfile(크로스 컴파일, restore 캐시, non-root + 볼륨 권한), `.dockerignore` 허용 목록, CPM, `SQLitePCLRaw` 패치 | 예정 |
 
 각 단계에서 바뀐 동작(설정 키, CLI 옵션, 엔드포인트)은 README에 함께 반영한다. 기존 `.env`에 `VIDEO_SOURCE_TYPE=cargo` 추가 필요(3단계부터 필수). `order_by`는 소스가 자동으로 붙이므로 URL 수정은 불필요.

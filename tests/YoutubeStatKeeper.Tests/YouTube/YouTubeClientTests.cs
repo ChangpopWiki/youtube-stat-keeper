@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Options;
 using YoutubeStatKeeper.Core.YouTube;
 
 namespace YoutubeStatKeeper.Tests.YouTube;
@@ -29,5 +30,21 @@ public class YouTubeClientTests
     public async Task JoinRegions_Unsorted_ReturnsSortedCommaSeparated()
     {
         await Assert.That(YouTubeClient.JoinRegions(["US", "KR", "JP"])).IsEqualTo("JP,KR,US");
+    }
+
+    [Test]
+    [Arguments("")]
+    [Arguments("   ")]
+    public async Task Constructor_BlankApiKey_Throws(string key)
+    {
+        await Assert.That(() => new YouTubeClient(Options.Create(new YouTubeOptions { ApiKey = key })))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task Constructor_ValidApiKey_Constructs()
+    {
+        var client = new YouTubeClient(Options.Create(new YouTubeOptions { ApiKey = "dummy" }));
+        await Assert.That(client).IsNotNull();
     }
 }

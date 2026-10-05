@@ -125,7 +125,7 @@ Apply는 입력(스냅샷 + DB)에 대해 결정적이므로 네트워크 없이
 - `GET /videos/{videoId}/status-history` — 수집 상태 전이 이력
 - `GET /channels/{channelId}` (+ 동일한 `/history`, `/metadata-history`, `/status-history`)
 - `GET /collection-runs` — 최근 수집 실행 기록
-- `GET /health` — 마지막 `Succeeded` run이 기대 주기 안에 있는지
+- `GET /health` — 가장 최근에 지난 예정 시각의 날짜에 대해 `Succeeded` run이 있는지(예정 시각 후 재시도 기간 동안은 전날 성공까지 허용). 정상 200, 아니면 503
 
 수집 상태 값 집합(계약): `Available` | `Unavailable` | `Untracked`. DB에는 문자열로 저장되며, enum 멤버 rename은 저장 데이터 변경이므로 값 변경 시 마이그레이션이 필요하다.
 
