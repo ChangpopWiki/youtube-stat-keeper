@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using YoutubeStatKeeper.Core.Data;
+using YoutubeStatKeeper.Core.Models;
 using YoutubeStatKeeper.Core.VideoSource;
 using YoutubeStatKeeper.Core.YouTube;
 using YoutubeStatKeeper.Service;
@@ -55,7 +56,14 @@ builder.Services.AddSingleton<IYouTubeClient, YouTubeClient>();
 builder.Services.AddScoped<RetryPolicy>();
 builder.Services.AddScoped<VideoUpserter>();
 builder.Services.AddScoped<ChannelUpserter>();
+builder.Services.AddScoped<CollectionFetcher>();
+builder.Services.AddScoped<CollectionApplier>();
 builder.Services.AddScoped<CollectionService>();
+builder.Services.AddOptions<CollectionOptions>()
+    .BindConfiguration(CollectionOptions.SectionName)
+    .Validate(o => o.MaxRunsPerDay >= 1, "Collection:MaxRunsPerDay는 1 이상이어야 합니다.")
+    .Validate(o => o.RetryInterval > TimeSpan.Zero, "Collection:RetryInterval은 0보다 커야 합니다.")
+    .ValidateOnStart();
 builder.Services.AddHostedService<CollectionBackgroundService>();
 
 // CORS - public API, allow all
@@ -82,7 +90,15 @@ using (var scope = app.Services.CreateScope())
     if (AppStartup.IsCollectNowRequested(args))
     {
         logger.LogInformation("즉시 수집을 실행합니다 ({Arg})", AppStartup.CollectNowArg);
-        await scope.ServiceProvider.GetRequiredService<CollectionService>().RunAsync(force: true);
+        try
+        {
+            await scope.ServiceProvider.GetRequiredService<CollectionService>().RunAsync(CollectionRunTrigger.Manual);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "즉시 수집이 실패했습니다");
+            Environment.ExitCode = 1;
+        }
         return;
     }
 }

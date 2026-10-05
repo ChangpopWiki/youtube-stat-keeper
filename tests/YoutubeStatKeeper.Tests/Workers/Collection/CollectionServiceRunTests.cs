@@ -24,11 +24,8 @@ public class CollectionServiceRunTests : IDisposable
         var db = CreateDb();
         return new CollectionService(
             db,
-            source,
-            youTube,
-            new VideoUpserter(db),
-            new ChannelUpserter(db),
-            new RetryPolicy(NullLogger<RetryPolicy>.Instance),
+            new CollectionFetcher(source, youTube, new RetryPolicy(NullLogger<RetryPolicy>.Instance), NullLogger<CollectionFetcher>.Instance),
+            new CollectionApplier(db, new VideoUpserter(db), new ChannelUpserter(db), NullLogger<CollectionApplier>.Instance),
             NullLogger<CollectionService>.Instance);
     }
 
@@ -84,7 +81,7 @@ public class CollectionServiceRunTests : IDisposable
     {
         await MigrateAsync();
 
-        await CreateService(SourceOf("v1", "v2"), CreateYouTube()).RunAsync();
+        await CreateService(SourceOf("v1", "v2"), CreateYouTube()).RunAsync(CollectionRunTrigger.Scheduled);
 
         await using var db = CreateDb();
         var run = await db.CollectionRuns.SingleAsync();
@@ -112,8 +109,8 @@ public class CollectionServiceRunTests : IDisposable
         var source = SourceOf("v1");
         var youTube = CreateYouTube();
 
-        await CreateService(source, youTube).RunAsync();
-        await CreateService(source, youTube).RunAsync();
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Scheduled);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Scheduled);
 
         await using var db = CreateDb();
         await Assert.That(await db.CollectionRuns.CountAsync()).IsEqualTo(1);
@@ -128,7 +125,7 @@ public class CollectionServiceRunTests : IDisposable
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns<IReadOnlyList<ChannelDto>>(_ => throw new InvalidOperationException("boom"));
 
-        await Assert.That(async () => await CreateService(SourceOf("v1"), youTube).RunAsync(force: true))
+        await Assert.That(async () => await CreateService(SourceOf("v1"), youTube).RunAsync(CollectionRunTrigger.Manual))
             .Throws<InvalidOperationException>();
 
         await using var db = CreateDb();
@@ -147,8 +144,8 @@ public class CollectionServiceRunTests : IDisposable
         await MigrateAsync();
         var youTube = CreateYouTube();
 
-        await CreateService(SourceOf("v1", "v2"), youTube).RunAsync(force: true);
-        await CreateService(SourceOf("v1"), youTube).RunAsync(force: true);
+        await CreateService(SourceOf("v1", "v2"), youTube).RunAsync(CollectionRunTrigger.Manual);
+        await CreateService(SourceOf("v1"), youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using var db = CreateDb();
         var runs = await db.CollectionRuns.OrderBy(r => r.Id).ToListAsync();
@@ -166,13 +163,13 @@ public class CollectionServiceRunTests : IDisposable
         await MigrateAsync();
         var youTube = CreateYouTube();
 
-        await CreateService(SourceOf("v1", "v2"), youTube).RunAsync(force: true);
+        await CreateService(SourceOf("v1", "v2"), youTube).RunAsync(CollectionRunTrigger.Manual);
 
         // v2: 소스에는 있지만 API가 반환하지 않음 -> Unavailable
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(args => ((IReadOnlyList<string>)args[0]!)
                 .Where(id => id != "v2").Select(id => Video(id, "ch1")).ToList());
-        await CreateService(SourceOf("v1", "v2"), youTube).RunAsync(force: true);
+        await CreateService(SourceOf("v1", "v2"), youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
@@ -180,12 +177,48 @@ public class CollectionServiceRunTests : IDisposable
         }
 
         // v2가 소스에서도 빠지면 Untracked가 우선한다.
-        await CreateService(SourceOf("v1"), youTube).RunAsync(force: true);
+        await CreateService(SourceOf("v1"), youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
             await Assert.That((await db.Videos.FindAsync(["v2"]))!.Status).IsEqualTo(CollectionStatus.Untracked);
         }
+    }
+
+    [Test]
+    public async Task RunAsync_ManualWhileAnotherRunIsRunning_ThrowsAndLeavesNoExtraRun()
+    {
+        await MigrateAsync();
+        await using (var seed = CreateDb())
+        {
+            seed.CollectionRuns.Add(new CollectionRun
+            {
+                SnapshotDate = KstDate.Today,
+                Trigger = CollectionRunTrigger.Scheduled,
+                Status = CollectionRunStatus.Running,
+                StartedAt = DateTime.UtcNow,
+            });
+            await seed.SaveChangesAsync();
+        }
+
+        await Assert.That(async () => await CreateService(SourceOf("v1"), CreateYouTube()).RunAsync(CollectionRunTrigger.Manual))
+            .Throws<CollectionAlreadyRunningException>();
+
+        await using var db = CreateDb();
+        var run = await db.CollectionRuns.SingleAsync();
+        await Assert.That(run.Status).IsEqualTo(CollectionRunStatus.Running);
+    }
+
+    [Test]
+    public async Task RunAsync_ImportedTrigger_ThrowsArgumentOutOfRange()
+    {
+        await MigrateAsync();
+
+        await Assert.That(async () => await CreateService(SourceOf("v1"), CreateYouTube()).RunAsync(CollectionRunTrigger.Imported))
+            .Throws<ArgumentOutOfRangeException>();
+
+        await using var db = CreateDb();
+        await Assert.That(await db.CollectionRuns.CountAsync()).IsEqualTo(0);
     }
 
     public void Dispose()

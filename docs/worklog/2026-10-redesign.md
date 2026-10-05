@@ -37,7 +37,7 @@ PLAN.md의 목표 설계로 현재 구현을 옮기는 작업 문서. 완료되�
 |---|---|---|
 | 0 | 저장소 정리: `.gitignore` 정리, `graphify-out/` 삭제, 현재 상태 첫 커밋 | 완료 |
 | 1 | 스키마: EF Migrations 전환(베이스라인), `collection_runs`, 단일 `status`, `run_id`, 신규 필드. 스키마에 맞춘 최소 수정 포함 — YouTube 클라이언트 part 확장, 기존 흐름에 run 생성/완료/실패 기록, `CollectionSummaryWriter`/`collection.log`·`SchemaUpgrades` 제거, 기동 시 중단된 `Running` 정리 | 완료 |
-| 2 | 수집: Fetch/Validate/Apply 파이프라인으로 재구성, 스케줄러 재작성(같은 날 재시도, `Running` 충돌 처리) | 예정 |
+| 2 | 수집: Fetch/Validate/Apply 파이프라인으로 재구성, 스케줄러 재작성(같은 날 재시도, `Running` 충돌 처리) | 완료 |
 | 3 | 소스: `VideoSource:Type`, Cargo 페이징/`order_by`/에러 처리, ID 검증, 소스 이상 가드 | 예정 |
 | 4 | 기존 데이터 이관 (아래) 후 이관 명령 삭제 | 예정 |
 | 5 | 설정 검증, 응답 DTO, `/collection-runs`, `/health` | 예정 |

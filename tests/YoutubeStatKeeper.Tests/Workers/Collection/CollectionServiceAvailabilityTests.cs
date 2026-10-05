@@ -23,11 +23,8 @@ public class CollectionServiceAvailabilityTests : IDisposable
         var db = CreateDb();
         return new CollectionService(
             db,
-            source,
-            youTube,
-            new VideoUpserter(db),
-            new ChannelUpserter(db),
-            new RetryPolicy(NullLogger<RetryPolicy>.Instance),
+            new CollectionFetcher(source, youTube, new RetryPolicy(NullLogger<RetryPolicy>.Instance), NullLogger<CollectionFetcher>.Instance),
+            new CollectionApplier(db, new VideoUpserter(db), new ChannelUpserter(db), NullLogger<CollectionApplier>.Instance),
             NullLogger<CollectionService>.Instance);
     }
 
@@ -81,7 +78,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto>());
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
@@ -116,7 +113,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto>());
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
@@ -126,7 +123,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto> { Channel("ch1") });
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
@@ -152,7 +149,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto> { Channel("ch1") });
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
@@ -171,7 +168,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         }
 
         // Same-day rerun must not duplicate the Available row.
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
@@ -198,13 +195,13 @@ public class CollectionServiceAvailabilityTests : IDisposable
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto> { Channel("ch1") });
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         // Simulate the video becoming private/deleted: still tracked, no longer returned.
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<VideoDto>());
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
@@ -220,7 +217,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         }
 
         // Rerun while still unavailable must not append again.
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
@@ -246,17 +243,17 @@ public class CollectionServiceAvailabilityTests : IDisposable
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto> { Channel("ch1") });
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<VideoDto>());
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<VideoDto> { Video("v1", "ch1") });
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
@@ -293,13 +290,13 @@ public class CollectionServiceAvailabilityTests : IDisposable
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto> { Channel("ch1") });
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         // v2 drops out of the source list.
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
             .Returns(new List<string> { "v1" });
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
@@ -318,14 +315,14 @@ public class CollectionServiceAvailabilityTests : IDisposable
         var countAfterSweep = await GetVideoHistoryCountAsync("v2");
 
         // Rerun must not duplicate the Untracked row.
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
         await Assert.That(await GetVideoHistoryCountAsync("v2")).IsEqualTo(countAfterSweep);
 
         // Re-adding to the source restores Available.
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
             .Returns(new List<string> { "v1", "v2" });
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
@@ -365,13 +362,13 @@ public class CollectionServiceAvailabilityTests : IDisposable
                 return ids.Select(Channel).ToList();
             });
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         // v2 (the only video referencing ch2) drops out.
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>())
             .Returns(new List<string> { "v1" });
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {
@@ -406,7 +403,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns(new List<ChannelDto> { Channel("ch1") });
 
-        await CreateService(source, youTube).RunAsync(force: true);
+        await CreateService(source, youTube).RunAsync(CollectionRunTrigger.Manual);
 
         await using (var db = CreateDb())
         {

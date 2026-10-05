@@ -58,7 +58,7 @@ cd src/YoutubeStatKeeper.Service
 dotnet run -- --collect-now
 ```
 
-프로덕션 컨테이너에서는 전용 서비스 없이 `docker compose run --rm youtube-stat-keeper --collect-now`로 실행합니다.
+실패하거나 다른 수집이 실행 중이면 종료 코드 1로 끝납니다. 프로덕션 컨테이너에서는 전용 서비스 없이 `docker compose run --rm youtube-stat-keeper --collect-now`로 실행합니다.
 
 오늘 이미 성공한 수집이 있어도 다시 수집합니다. 수집에 성공하면 이번 실행이 갱신하지 않은 오늘자 통계 행만 정리하고, 실패하면 오늘자 데이터는 그대로 둡니다. 모든 실행(성공·실패)은 `collection_runs` 테이블에 기록됩니다.
 
@@ -69,6 +69,8 @@ dotnet run -- --collect-now
 | `YouTube:ApiKey` | YouTube Data API 키 | (필수) |
 | `VideoSource:Url` | 추적할 video_id 목록을 반환하는 HTTP 엔드포인트 | (필수) |
 | `Collection:TimeKst` | 일일 수집 시각 (KST, `HH:mm` 형식) | `"00:00"` |
+| `Collection:RetryInterval` | 실패 후 같은 날 재시도 간격 | `"01:00:00"` |
+| `Collection:MaxRunsPerDay` | 하루 최대 자동 실행 횟수 | `4` |
 | `ConnectionStrings:Default` | SQLite 연결 문자열 | `"Data Source=data/youtube-stat-keeper.db"` |
 
 ### VideoSource 동작
@@ -121,9 +123,8 @@ src/
 
 ## 동작 방식
 
-1. `BackgroundService`가 설정된 시각(KST)에 수집을 트리거
-2. Video ID Source에서 추적 대상 ID 목록 조회
-3. YouTube API로 영상/채널 데이터 수집 (50개 단위 배치)
-4. 정적 필드 변경 시 metadata_history에 스냅샷 append
-5. 통계를 `videos`/`channels` 테이블 갱신 + `*_stats_daily`에 일별 기록
-6. 비공개/삭제된 영상은 `status=Unavailable`, 소스에서 빠진 영상은 `status=Untracked` 처리, 기존 데이터 유지
+1. `BackgroundService`가 설정된 시각(KST) 이후, 오늘 성공한 수집이 없으면 수집을 시작 (실패 시 `RetryInterval` 간격으로 하루 `MaxRunsPerDay`회까지 재시도)
+2. **Fetch**: Video ID Source에서 추적 대상 ID 목록을 조회하고 YouTube API로 영상/채널 데이터 수집 (50개 단위 배치)
+3. **Apply**: 수집 결과를 단일 트랜잭션으로 반영 — 정적 필드 변경 시 metadata_history에 스냅샷 append, 통계는 `videos`/`channels` 갱신 + `*_stats_daily`에 일별 기록
+4. 모든 실행은 `collection_runs`에 기록 (동시에 하나만 실행 가능)
+5. 비공개/삭제된 영상은 `status=Unavailable`, 소스에서 빠진 영상은 `status=Untracked` 처리, 기존 데이터 유지

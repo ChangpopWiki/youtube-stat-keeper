@@ -34,7 +34,7 @@ public class CollectionPrefetchTests : IDisposable
         var service = CreateService(db, VideoCount);
         counter.Reset();
 
-        await service.RunAsync(force: true);
+        await service.RunAsync(CollectionRunTrigger.Manual);
 
         // 120개 영상 = 3청크 × 2회(영상+통계) + 채널 1청크 × 2회 + 오늘자 정리 2회 = 10회.
         // 항목별 조회로 돌아가면 240회 이상이 된다.
@@ -171,11 +171,8 @@ public class CollectionPrefetchTests : IDisposable
 
         return new CollectionService(
             db,
-            source,
-            youTube,
-            new VideoUpserter(db),
-            new ChannelUpserter(db),
-            new RetryPolicy(NullLogger<RetryPolicy>.Instance),
+            new CollectionFetcher(source, youTube, new RetryPolicy(NullLogger<RetryPolicy>.Instance), NullLogger<CollectionFetcher>.Instance),
+            new CollectionApplier(db, new VideoUpserter(db), new ChannelUpserter(db), NullLogger<CollectionApplier>.Instance),
             NullLogger<CollectionService>.Instance);
     }
 
