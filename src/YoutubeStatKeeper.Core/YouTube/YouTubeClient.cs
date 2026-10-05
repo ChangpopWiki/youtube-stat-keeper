@@ -24,7 +24,7 @@ public class YouTubeClient : IYouTubeClient, IDisposable
 
     public async Task<IReadOnlyList<VideoDto>> GetVideosAsync(IReadOnlyList<string> ids, CancellationToken ct = default)
     {
-        var request = _service.Videos.List("snippet,contentDetails,statistics");
+        var request = _service.Videos.List("snippet,contentDetails,statistics,status,liveStreamingDetails");
         request.Id = string.Join(",", ids);
 
         var response = await request.ExecuteAsync(ct);
@@ -44,7 +44,16 @@ public class YouTubeClient : IYouTubeClient, IDisposable
             CategoryId: v.Snippet?.CategoryId,
             ViewCount: (long?)v.Statistics?.ViewCount,
             LikeCount: (long?)v.Statistics?.LikeCount,
-            CommentCount: (long?)v.Statistics?.CommentCount
+            CommentCount: (long?)v.Statistics?.CommentCount,
+            PrivacyStatus: v.Status?.PrivacyStatus,
+            Embeddable: v.Status?.Embeddable,
+            MadeForKids: v.Status?.MadeForKids,
+            RegionAllowed: JoinRegions(v.ContentDetails?.RegionRestriction?.Allowed),
+            RegionBlocked: JoinRegions(v.ContentDetails?.RegionRestriction?.Blocked),
+            IsAgeRestricted: v.ContentDetails is null ? null : v.ContentDetails.ContentRating?.YtRating == "ytAgeRestricted",
+            ScheduledStartAt: SafeGetUtc(() => v.LiveStreamingDetails?.ScheduledStartTimeDateTimeOffset),
+            ActualStartAt: SafeGetUtc(() => v.LiveStreamingDetails?.ActualStartTimeDateTimeOffset),
+            ActualEndAt: SafeGetUtc(() => v.LiveStreamingDetails?.ActualEndTimeDateTimeOffset)
         )).ToList();
     }
 
@@ -66,25 +75,27 @@ public class YouTubeClient : IYouTubeClient, IDisposable
             PublishedAt: SafeGetPublishedAt(c.Snippet),
             SubscriberCount: (long?)c.Statistics?.SubscriberCount,
             ViewCount: (long?)c.Statistics?.ViewCount,
-            VideoCount: (long?)c.Statistics?.VideoCount
+            VideoCount: (long?)c.Statistics?.VideoCount,
+            HiddenSubscriberCount: c.Statistics?.HiddenSubscriberCount
         )).ToList();
     }
 
-    private static DateTime? SafeGetPublishedAt(VideoSnippet? snippet)
+    private static DateTime? SafeGetPublishedAt(VideoSnippet? snippet) =>
+        SafeGetUtc(() => snippet?.PublishedAtDateTimeOffset);
+
+    private static DateTime? SafeGetPublishedAt(ChannelSnippet? snippet) =>
+        SafeGetUtc(() => snippet?.PublishedAtDateTimeOffset);
+
+    // 라이브러리의 *DateTimeOffset 접근자는 원본 문자열 형식이 어긋나면 예외를 던진다.
+    private static DateTime? SafeGetUtc(Func<DateTimeOffset?> getter)
     {
-        if (snippet is null) return null;
-        try { return snippet.PublishedAtDateTimeOffset?.UtcDateTime; }
-        catch (FormatException) { return null; }
+        try { return getter()?.UtcDateTime; }
         catch { return null; }
     }
 
-    private static DateTime? SafeGetPublishedAt(ChannelSnippet? snippet)
-    {
-        if (snippet is null) return null;
-        try { return snippet.PublishedAtDateTimeOffset?.UtcDateTime; }
-        catch (FormatException) { return null; }
-        catch { return null; }
-    }
+    // 응답 내 국가 코드 순서가 바뀌어도 메타데이터 변경으로 잡히지 않도록 정렬한다.
+    internal static string? JoinRegions(IList<string>? regions) =>
+        regions is null ? null : string.Join(",", regions.Order(StringComparer.Ordinal));
 
     internal static int ParseDuration(string? iso8601Duration)
     {

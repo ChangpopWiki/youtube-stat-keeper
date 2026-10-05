@@ -1,5 +1,8 @@
+using Microsoft.EntityFrameworkCore;
+using YoutubeStatKeeper.Core.Data;
 using YoutubeStatKeeper.Core.Models;
 using YoutubeStatKeeper.Core.YouTube;
+using YoutubeStatKeeper.Service.Workers;
 using YoutubeStatKeeper.Service.Workers.Collection;
 
 namespace YoutubeStatKeeper.Tests.Workers.Collection;
@@ -86,5 +89,55 @@ public class VideoUpserterTests
         var video = BaseVideo();
         var dto = BaseVideoDto() with { PublishedAt = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc) };
         await Assert.That(VideoUpserter.HasMetadataChanged(video, dto)).IsTrue();
+    }
+
+    [Test]
+    public async Task ProcessAsync_NewFieldChange_CountsAsMetadataChangeAndAppendsHistory()
+    {
+        var dbPath = Path.Combine(Path.GetTempPath(), $"ysk-upserter-{Guid.NewGuid():N}.db");
+        try
+        {
+            var today = KstDate.Today;
+            var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={dbPath}").Options;
+
+            await using var db = new AppDbContext(options);
+            await db.Database.MigrateAsync();
+
+            var run = new CollectionRun
+            {
+                SnapshotDate = today,
+                Trigger = CollectionRunTrigger.Manual,
+                Status = CollectionRunStatus.Running,
+                StartedAt = DateTime.UtcNow
+            };
+            db.CollectionRuns.Add(run);
+            await db.SaveChangesAsync();
+
+            var upserter = new VideoUpserter(db);
+            var first = await upserter.ProcessAsync(
+                BaseVideoDto() with { PrivacyStatus = "public" }, today, run.Id, CancellationToken.None);
+            await db.SaveChangesAsync();
+            await Assert.That(first.IsNew).IsTrue();
+
+            var second = await upserter.ProcessAsync(
+                BaseVideoDto() with { PrivacyStatus = "unlisted" }, today, run.Id, CancellationToken.None);
+            await db.SaveChangesAsync();
+
+            await Assert.That(second.IsNew).IsFalse();
+            await Assert.That(second.MetadataChanged).IsTrue();
+
+            var history = await db.VideoMetadataHistories.OrderBy(h => h.Id).ToListAsync();
+            await Assert.That(history.Count).IsEqualTo(2);
+            await Assert.That(history[1].PrivacyStatus).IsEqualTo("unlisted");
+            await Assert.That((await db.Videos.FindAsync(["vid1"]))!.PrivacyStatus).IsEqualTo("unlisted");
+        }
+        finally
+        {
+            foreach (var path in new[] { dbPath, dbPath + "-wal", dbPath + "-shm" })
+            {
+                if (File.Exists(path))
+                    File.Delete(path);
+            }
+        }
     }
 }

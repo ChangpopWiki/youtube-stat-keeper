@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using YoutubeStatKeeper.Core.Data;
+using YoutubeStatKeeper.Core.Models;
 
 namespace YoutubeStatKeeper.Service;
 
@@ -11,32 +12,52 @@ public static class AppStartup
 
     public static bool IsCollectNowRequested(string[] args) => args.Contains(CollectNowArg);
 
-    // EnsureCreatedAsync는 기존 DB에 모델 변경을 적용하지 않으므로, 이후 추가된 스키마 변경은 여기서 멱등하게 적용한다.
-    private static readonly string[] SchemaUpgrades =
-    [
-        """CREATE INDEX IF NOT EXISTS "IX_video_stats_daily_snapshot_date" ON "video_stats_daily" ("snapshot_date");""",
-        """CREATE INDEX IF NOT EXISTS "IX_channel_stats_daily_snapshot_date" ON "channel_stats_daily" ("snapshot_date");""",
-        """CREATE TABLE IF NOT EXISTS "video_status_history" ("id" INTEGER NOT NULL CONSTRAINT "PK_video_status_history" PRIMARY KEY AUTOINCREMENT, "video_id" TEXT NOT NULL, "status" TEXT NOT NULL, "recorded_date" TEXT NOT NULL, CONSTRAINT "FK_video_status_history_videos_video_id" FOREIGN KEY ("video_id") REFERENCES "videos" ("video_id") ON DELETE CASCADE);""",
-        """CREATE INDEX IF NOT EXISTS "IX_video_status_history_video_id" ON "video_status_history" ("video_id");""",
-        """CREATE TABLE IF NOT EXISTS "channel_status_history" ("id" INTEGER NOT NULL CONSTRAINT "PK_channel_status_history" PRIMARY KEY AUTOINCREMENT, "channel_id" TEXT NOT NULL, "status" TEXT NOT NULL, "recorded_date" TEXT NOT NULL, CONSTRAINT "FK_channel_status_history_channels_channel_id" FOREIGN KEY ("channel_id") REFERENCES "channels" ("channel_id") ON DELETE CASCADE);""",
-        """CREATE INDEX IF NOT EXISTS "IX_channel_status_history_channel_id" ON "channel_status_history" ("channel_id");"""
-    ];
-
     public static async Task InitializeDatabaseAsync(string connectionString, AppDbContext db, ILogger logger)
     {
         EnsureDatabaseDirectory(connectionString, logger);
 
-        var created = await db.Database.EnsureCreatedAsync();
+        await EnsureNotLegacySchemaAsync(db, connectionString);
+        await db.Database.MigrateAsync();
         await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
 
-        // 새로 만든 DB에는 모델 기준으로 인덱스까지 만들어지므로, 업그레이드는 기존 DB에만 적용한다.
-        if (!created)
-        {
-            foreach (var sql in SchemaUpgrades)
-                await db.Database.ExecuteSqlRawAsync(sql);
+        await FailInterruptedRunsAsync(db, logger);
+    }
 
-            await EnsureTrackedColumnsAsync(db);
+    // 마이그레이션 도입 이전(EnsureCreated)에 만들어진 DB는 테이블이 이미 있어 MigrateAsync가 실패하거나,
+    // 더 나쁘게는 일부만 적용될 수 있으므로 기동을 거부한다.
+    private static async Task EnsureNotLegacySchemaAsync(AppDbContext db, string connectionString)
+    {
+        var tables = await db.Database
+            .SqlQueryRaw<string>("""SELECT name AS "Value" FROM sqlite_master WHERE type = 'table'""")
+            .ToListAsync();
+
+        if (tables.Contains("videos") && !tables.Contains("__EFMigrationsHistory"))
+        {
+            var dataSource = new SqliteConnectionStringBuilder(connectionString).DataSource;
+            throw new InvalidOperationException(
+                $"마이그레이션 이력이 없는 구 스키마 DB입니다: {dataSource}. 새 스키마로 이관한 뒤 사용하세요.");
         }
+    }
+
+    // 프로세스가 비정상 종료되면 Running run이 남아 이후 run 생성을 막는다(동시 실행 방지 인덱스).
+    // 기동 시점에는 이 프로세스가 아직 수집을 시작하지 않았으므로, 남은 Running은 모두 중단된 것이다.
+    private static async Task FailInterruptedRunsAsync(AppDbContext db, ILogger logger)
+    {
+        var interrupted = await db.CollectionRuns
+            .Where(r => r.Status == CollectionRunStatus.Running)
+            .ToListAsync();
+        if (interrupted.Count == 0)
+            return;
+
+        foreach (var run in interrupted)
+        {
+            run.Status = CollectionRunStatus.Failed;
+            run.FinishedAt = DateTime.UtcNow;
+            run.Error = "프로세스 종료로 중단됨";
+        }
+        await db.SaveChangesAsync();
+
+        logger.LogWarning("중단된 수집 run {Count}개를 실패로 정리했습니다", interrupted.Count);
     }
 
     private static void EnsureDatabaseDirectory(string connectionString, ILogger logger)
@@ -57,22 +78,5 @@ public static class AppStartup
         {
             logger.LogWarning(ex, "데이터베이스 디렉터리를 만들지 못했습니다: {Directory}", dir);
         }
-    }
-
-    // SQLite의 ALTER TABLE ... ADD COLUMN에는 IF NOT EXISTS가 없으므로
-    // PRAGMA table_info로 존재 확인 후 추가한다.
-    private static async Task EnsureTrackedColumnsAsync(AppDbContext db)
-    {
-        var videoColumns = await db.Database
-            .SqlQueryRaw<string>("""SELECT name AS "Value" FROM pragma_table_info('videos')""")
-            .ToListAsync();
-        if (!videoColumns.Contains("is_tracked"))
-            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "videos" ADD COLUMN "is_tracked" INTEGER NOT NULL DEFAULT 1;""");
-
-        var channelColumns = await db.Database
-            .SqlQueryRaw<string>("""SELECT name AS "Value" FROM pragma_table_info('channels')""")
-            .ToListAsync();
-        if (!channelColumns.Contains("is_tracked"))
-            await db.Database.ExecuteSqlRawAsync("""ALTER TABLE "channels" ADD COLUMN "is_tracked" INTEGER NOT NULL DEFAULT 1;""");
     }
 }

@@ -33,7 +33,7 @@
 | 대상 | part | 저장 필드 | 용도 |
 |---|---|---|---|
 | video | `snippet` | title, channel_id, channel_title, published_at, tags, description, category_id | 기본 정보 |
-| video | `contentDetails` | duration, region_restriction, is_age_restricted | 국가 차단·연령 제한은 재생/임베드 가능 여부를 좌우 |
+| video | `contentDetails` | duration, region_allowed, region_blocked(국가 코드 정렬), is_age_restricted | 국가 차단·연령 제한은 재생/임베드 가능 여부를 좌우 |
 | video | `statistics` | view/like/comment count | 통계 |
 | video | `status` | privacy_status, embeddable, made_for_kids | 비공개는 API가 반환하지 않아 Unavailable이 되지만 일부공개(unlisted)는 반환되므로 공개와 구별하려면 필요. 아동용 지정은 댓글 비활성화(comment_count null)의 원인 |
 | video | `liveStreamingDetails` | scheduled_start_at, actual_start_at, actual_end_at | 프리미어/라이브는 published_at과 실제 공개 시각이 다르고, 공개 전에는 통계가 비어 있음 |

@@ -30,7 +30,18 @@ cd src/YoutubeStatKeeper.Service
 dotnet run
 ```
 
-앱 기동 시 SQLite DB가 자동 생성됩니다 (`data/youtube-stat-keeper.db`).
+앱 기동 시 SQLite DB가 생성되고 EF Core 마이그레이션이 적용됩니다. Development 환경에서는 `appsettings.Development.json`에 따라 레포의 `var/youtube-stat-keeper.db`를 사용합니다.
+
+### 스키마 변경
+
+`dotnet-ef`는 로컬 도구(`dotnet-tools.json`)로 고정되어 있습니다. 모델 변경 후 마이그레이션을 추가합니다:
+
+```bash
+dotnet tool restore
+dotnet ef migrations add <이름> --project src/YoutubeStatKeeper.Core --startup-project src/YoutubeStatKeeper.Core --output-dir Data/Migrations
+```
+
+마이그레이션은 다음 기동 시 자동 적용됩니다.
 
 ### 즉시 수집 (CLI)
 
@@ -49,7 +60,7 @@ dotnet run -- --collect-now
 
 프로덕션 컨테이너에서는 전용 서비스 없이 `docker compose run --rm youtube-stat-keeper --collect-now`로 실행합니다.
 
-오늘자 행(`video_stats_daily`/`channel_stats_daily`)을 스킵하지 않고 다시 수집합니다. 수집에 성공하면 이번 실행에서 갱신되지 않은 오늘자 행만 정리하고, 실패하면 오늘자 데이터는 그대로 둡니다.
+오늘 이미 성공한 수집이 있어도 다시 수집합니다. 수집에 성공하면 이번 실행이 갱신하지 않은 오늘자 통계 행만 정리하고, 실패하면 오늘자 데이터는 그대로 둡니다. 모든 실행(성공·실패)은 `collection_runs` 테이블에 기록됩니다.
 
 ## 설정
 
@@ -115,4 +126,4 @@ src/
 3. YouTube API로 영상/채널 데이터 수집 (50개 단위 배치)
 4. 정적 필드 변경 시 metadata_history에 스냅샷 append
 5. 통계를 `videos`/`channels` 테이블 갱신 + `*_stats_daily`에 일별 기록
-6. 비공개/삭제된 영상은 `is_available=false` 처리, 기존 데이터 유지
+6. 비공개/삭제된 영상은 `status=Unavailable`, 소스에서 빠진 영상은 `status=Untracked` 처리, 기존 데이터 유지

@@ -54,12 +54,12 @@ public class CollectionPrefetchTests : IDisposable
     [Test]
     public async Task VideoUpserter_WithoutPrefetch_FallsBackToPerItemReads()
     {
-        await SeedAsync();
+        var runId = await SeedAsync();
 
         await using (var db = CreateDb())
         {
             var upserter = new VideoUpserter(db);
-            var result = await upserter.ProcessAsync(VideoDtoFor(0), KstDate.Today, CancellationToken.None);
+            var result = await upserter.ProcessAsync(VideoDtoFor(0), KstDate.Today, runId, CancellationToken.None);
             await db.SaveChangesAsync();
 
             await Assert.That(result.IsNew).IsFalse();
@@ -77,7 +77,7 @@ public class CollectionPrefetchTests : IDisposable
     [Test]
     public async Task ChannelUpserter_Prefetch_ThenProcess_IssuesNoSelects()
     {
-        await SeedAsync();
+        var runId = await SeedAsync();
 
         var counter = new SelectCounter();
         await using var db = CreateDb(counter);
@@ -87,7 +87,7 @@ public class CollectionPrefetchTests : IDisposable
         await upserter.PrefetchAsync([dto], KstDate.Today, CancellationToken.None);
         counter.Reset();
 
-        var result = await upserter.ProcessAsync(dto, KstDate.Today, CancellationToken.None);
+        var result = await upserter.ProcessAsync(dto, KstDate.Today, runId, CancellationToken.None);
         await db.SaveChangesAsync();
 
         await Assert.That(result.IsNew).IsFalse();
@@ -102,12 +102,24 @@ public class CollectionPrefetchTests : IDisposable
         }
     }
 
-    private async Task SeedAsync()
+    private async Task<int> SeedAsync()
     {
         Directory.CreateDirectory(_dir);
 
         await using var db = CreateDb();
-        await db.Database.EnsureCreatedAsync();
+        await db.Database.MigrateAsync();
+
+        // 통계 행의 RunId FK를 만족시키기 위한 시드 run
+        var run = new CollectionRun
+        {
+            SnapshotDate = KstDate.Today,
+            Trigger = CollectionRunTrigger.Imported,
+            Status = CollectionRunStatus.Succeeded,
+            StartedAt = DateTime.UtcNow,
+            FinishedAt = DateTime.UtcNow
+        };
+        db.CollectionRuns.Add(run);
+        await db.SaveChangesAsync();
 
         for (var i = 0; i < VideoCount; i++)
         {
@@ -118,7 +130,8 @@ public class CollectionPrefetchTests : IDisposable
                 SnapshotDate = KstDate.Today,
                 ViewCount = 1,
                 LikeCount = 1,
-                CommentCount = 1
+                CommentCount = 1,
+                RunId = run.Id
             });
         }
 
@@ -127,7 +140,7 @@ public class CollectionPrefetchTests : IDisposable
             ChannelId = "ch1",
             Title = "Chan",
             PublishedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-            IsAvailable = true,
+            Status = CollectionStatus.Available,
             UpdatedAt = DateTime.UtcNow
         });
         db.ChannelStatsDailies.Add(new ChannelStatsDaily
@@ -136,10 +149,12 @@ public class CollectionPrefetchTests : IDisposable
             SnapshotDate = KstDate.Today,
             SubscriberCount = 1,
             ViewCount = 1,
-            VideoCount = 1
+            VideoCount = 1,
+            RunId = run.Id
         });
 
         await db.SaveChangesAsync();
+        return run.Id;
     }
 
     private static CollectionService CreateService(AppDbContext db, int videoCount)
@@ -161,7 +176,6 @@ public class CollectionPrefetchTests : IDisposable
             new VideoUpserter(db),
             new ChannelUpserter(db),
             new RetryPolicy(NullLogger<RetryPolicy>.Instance),
-            new CollectionSummaryWriter(db, NullLogger<CollectionSummaryWriter>.Instance),
             NullLogger<CollectionService>.Instance);
     }
 
@@ -186,7 +200,7 @@ public class CollectionPrefetchTests : IDisposable
         ChannelTitle = "Chan",
         PublishedAt = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
         Duration = 100,
-        IsAvailable = true,
+        Status = CollectionStatus.Available,
         UpdatedAt = DateTime.UtcNow
     };
 

@@ -28,7 +28,6 @@ public class CollectionServiceAvailabilityTests : IDisposable
             new VideoUpserter(db),
             new ChannelUpserter(db),
             new RetryPolicy(NullLogger<RetryPolicy>.Instance),
-            new CollectionSummaryWriter(db, NullLogger<CollectionSummaryWriter>.Instance),
             NullLogger<CollectionService>.Instance);
     }
 
@@ -61,12 +60,12 @@ public class CollectionServiceAvailabilityTests : IDisposable
     {
         await using (var db = CreateDb())
         {
-            await db.Database.EnsureCreatedAsync();
+            await db.Database.MigrateAsync();
             db.Channels.Add(new Channel
             {
                 ChannelId = "ch1",
                 Title = "Chan",
-                IsAvailable = true,
+                Status = CollectionStatus.Available,
                 UpdatedAt = DateTime.UtcNow,
             });
             await db.SaveChangesAsync();
@@ -87,7 +86,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         await using (var db = CreateDb())
         {
             var channel = await db.Channels.FindAsync(["ch1"]);
-            await Assert.That(channel!.IsAvailable).IsFalse();
+            await Assert.That(channel!.Status).IsEqualTo(CollectionStatus.Unavailable);
         }
     }
 
@@ -96,12 +95,12 @@ public class CollectionServiceAvailabilityTests : IDisposable
     {
         await using (var db = CreateDb())
         {
-            await db.Database.EnsureCreatedAsync();
+            await db.Database.MigrateAsync();
             db.Channels.Add(new Channel
             {
                 ChannelId = "ch1",
                 Title = "Chan",
-                IsAvailable = true,
+                Status = CollectionStatus.Available,
                 UpdatedAt = DateTime.UtcNow,
             });
             await db.SaveChangesAsync();
@@ -121,7 +120,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         await using (var db = CreateDb())
         {
-            await Assert.That((await db.Channels.FindAsync(["ch1"]))!.IsAvailable).IsFalse();
+            await Assert.That((await db.Channels.FindAsync(["ch1"]))!.Status).IsEqualTo(CollectionStatus.Unavailable);
         }
 
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
@@ -131,7 +130,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
 
         await using (var db = CreateDb())
         {
-            await Assert.That((await db.Channels.FindAsync(["ch1"]))!.IsAvailable).IsTrue();
+            await Assert.That((await db.Channels.FindAsync(["ch1"]))!.Status).IsEqualTo(CollectionStatus.Available);
         }
     }
 
@@ -140,7 +139,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
     {
         await using (var db = CreateDb())
         {
-            await db.Database.EnsureCreatedAsync();
+            await db.Database.MigrateAsync();
         }
 
         var source = Substitute.For<IVideoIdSource>();
@@ -158,8 +157,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         await using (var db = CreateDb())
         {
             var video = await db.Videos.FindAsync(["v1"]);
-            await Assert.That(video!.IsAvailable).IsTrue();
-            await Assert.That(video.IsTracked).IsTrue();
+            await Assert.That(video!.Status).IsEqualTo(CollectionStatus.Available);
 
             var videoHistory = await db.VideoStatusHistories
                 .Where(h => h.VideoId == "v1").ToListAsync();
@@ -187,7 +185,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
     {
         await using (var db = CreateDb())
         {
-            await db.Database.EnsureCreatedAsync();
+            await db.Database.MigrateAsync();
         }
 
         var source = Substitute.For<IVideoIdSource>();
@@ -211,8 +209,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         await using (var db = CreateDb())
         {
             var video = await db.Videos.FindAsync(["v1"]);
-            await Assert.That(video!.IsAvailable).IsFalse();
-            await Assert.That(video.IsTracked).IsTrue();
+            await Assert.That(video!.Status).IsEqualTo(CollectionStatus.Unavailable);
 
             var history = await db.VideoStatusHistories
                 .Where(h => h.VideoId == "v1")
@@ -236,7 +233,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
     {
         await using (var db = CreateDb())
         {
-            await db.Database.EnsureCreatedAsync();
+            await db.Database.MigrateAsync();
         }
 
         var source = Substitute.For<IVideoIdSource>();
@@ -264,8 +261,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         await using (var db = CreateDb())
         {
             var video = await db.Videos.FindAsync(["v1"]);
-            await Assert.That(video!.IsAvailable).IsTrue();
-            await Assert.That(video.IsTracked).IsTrue();
+            await Assert.That(video!.Status).IsEqualTo(CollectionStatus.Available);
 
             var history = await db.VideoStatusHistories
                 .Where(h => h.VideoId == "v1")
@@ -280,7 +276,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
     {
         await using (var db = CreateDb())
         {
-            await db.Database.EnsureCreatedAsync();
+            await db.Database.MigrateAsync();
         }
 
         var source = Substitute.For<IVideoIdSource>();
@@ -308,7 +304,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         await using (var db = CreateDb())
         {
             var v2 = await db.Videos.FindAsync(["v2"]);
-            await Assert.That(v2!.IsTracked).IsFalse();
+            await Assert.That(v2!.Status).IsEqualTo(CollectionStatus.Untracked);
 
             var history = await db.VideoStatusHistories
                 .Where(h => h.VideoId == "v2")
@@ -316,7 +312,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
             await Assert.That(history[^1].Status).IsEqualTo(CollectionStatus.Untracked);
 
             var v1 = await db.Videos.FindAsync(["v1"]);
-            await Assert.That(v1!.IsTracked).IsTrue();
+            await Assert.That(v1!.Status).IsEqualTo(CollectionStatus.Available);
         }
 
         var countAfterSweep = await GetVideoHistoryCountAsync("v2");
@@ -334,8 +330,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         await using (var db = CreateDb())
         {
             var v2 = await db.Videos.FindAsync(["v2"]);
-            await Assert.That(v2!.IsTracked).IsTrue();
-            await Assert.That(v2.IsAvailable).IsTrue();
+            await Assert.That(v2!.Status).IsEqualTo(CollectionStatus.Available);
 
             var history = await db.VideoStatusHistories
                 .Where(h => h.VideoId == "v2")
@@ -349,7 +344,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
     {
         await using (var db = CreateDb())
         {
-            await db.Database.EnsureCreatedAsync();
+            await db.Database.MigrateAsync();
         }
 
         var source = Substitute.For<IVideoIdSource>();
@@ -381,7 +376,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
         await using (var db = CreateDb())
         {
             var ch2 = await db.Channels.FindAsync(["ch2"]);
-            await Assert.That(ch2!.IsTracked).IsFalse();
+            await Assert.That(ch2!.Status).IsEqualTo(CollectionStatus.Untracked);
 
             var history = await db.ChannelStatusHistories
                 .Where(h => h.ChannelId == "ch2")
@@ -389,7 +384,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
             await Assert.That(history[^1].Status).IsEqualTo(CollectionStatus.Untracked);
 
             var ch1 = await db.Channels.FindAsync(["ch1"]);
-            await Assert.That(ch1!.IsTracked).IsTrue();
+            await Assert.That(ch1!.Status).IsEqualTo(CollectionStatus.Available);
         }
     }
 
@@ -398,7 +393,7 @@ public class CollectionServiceAvailabilityTests : IDisposable
     {
         await using (var db = CreateDb())
         {
-            await db.Database.EnsureCreatedAsync();
+            await db.Database.MigrateAsync();
         }
 
         var source = Substitute.For<IVideoIdSource>();
@@ -440,9 +435,5 @@ public class CollectionServiceAvailabilityTests : IDisposable
             if (File.Exists(path))
                 File.Delete(path);
         }
-
-        var logPath = Path.Combine(Path.GetDirectoryName(_dbPath)!, "log", "collection.log");
-        if (File.Exists(logPath))
-            File.Delete(logPath);
     }
 }

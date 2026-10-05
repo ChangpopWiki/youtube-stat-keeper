@@ -8,5 +8,6 @@ public record ChannelDto(
     DateTime? PublishedAt,
     long? SubscriberCount,
     long? ViewCount,
-    long? VideoCount
+    long? VideoCount,
+    bool? HiddenSubscriberCount = null
 );

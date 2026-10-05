@@ -1,6 +1,8 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using YoutubeStatKeeper.Core.Data;
+using YoutubeStatKeeper.Core.Models;
 using YoutubeStatKeeper.Service;
 
 namespace YoutubeStatKeeper.Tests;
@@ -44,39 +46,81 @@ public class AppStartupTests : IDisposable
     {
         const string connectionString = "Data Source=:memory:";
 
-        await using var db = CreateDb(connectionString);
+        // :memory:는 연결마다 별도 DB이므로, 연결을 열어 둔 채 유지해야 마이그레이션 결과가 보인다.
+        await using var connection = new SqliteConnection(connectionString);
+        await connection.OpenAsync();
+        await using var db = new AppDbContext(
+            new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
         await AppStartup.InitializeDatabaseAsync(connectionString, db, NullLogger.Instance);
     }
 
     [Test]
-    public async Task InitializeDatabaseAsync_ExistingDatabaseWithoutIndexes_AddsMissingIndexes()
+    public async Task InitializeDatabaseAsync_LegacyDatabaseWithoutMigrationHistory_Throws()
     {
-        var dbPath = Path.Combine(_dir, "upgrade.db");
+        var dbPath = Path.Combine(_dir, "legacy.db");
+        var connectionString = $"Data Source={dbPath}";
+        Directory.CreateDirectory(_dir);
+
+        await using (var db = CreateDb(connectionString))
+        {
+            await db.Database.ExecuteSqlRawAsync("""CREATE TABLE "videos" ("video_id" TEXT NOT NULL PRIMARY KEY);""");
+        }
+
+        await using (var db = CreateDb(connectionString))
+        {
+            await Assert.That(async () =>
+                    await AppStartup.InitializeDatabaseAsync(connectionString, db, NullLogger.Instance))
+                .Throws<InvalidOperationException>();
+        }
+    }
+
+    [Test]
+    public async Task InitializeDatabaseAsync_FreshDatabase_CreatesMigrationHistoryAndRunsTable()
+    {
+        var dbPath = Path.Combine(_dir, "fresh.db");
+        var connectionString = $"Data Source={dbPath}";
+
+        await using var db = CreateDb(connectionString);
+        await AppStartup.InitializeDatabaseAsync(connectionString, db, NullLogger.Instance);
+
+        var tables = await TableNamesAsync(db);
+        await Assert.That(tables).Contains("__EFMigrationsHistory");
+        await Assert.That(tables).Contains("collection_runs");
+    }
+
+    [Test]
+    public async Task InitializeDatabaseAsync_LeftoverRunningRun_IsMarkedFailed()
+    {
+        var dbPath = Path.Combine(_dir, "leftover.db");
         var connectionString = $"Data Source={dbPath}";
 
         await using (var db = CreateDb(connectionString))
         {
             await AppStartup.InitializeDatabaseAsync(connectionString, db, NullLogger.Instance);
-            await Assert.That(await IndexNamesAsync(db)).Contains("IX_video_stats_daily_snapshot_date");
-
-            // 이미 만들어진 DB를 흉내 내어 인덱스를 지운 뒤 다시 초기화한다.
-            await db.Database.ExecuteSqlRawAsync("""DROP INDEX "IX_video_stats_daily_snapshot_date";""");
-            await db.Database.ExecuteSqlRawAsync("""DROP INDEX "IX_channel_stats_daily_snapshot_date";""");
+            db.CollectionRuns.Add(new CollectionRun
+            {
+                SnapshotDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                Trigger = CollectionRunTrigger.Scheduled,
+                Status = CollectionRunStatus.Running,
+                StartedAt = DateTime.UtcNow
+            });
+            await db.SaveChangesAsync();
         }
 
         await using (var db = CreateDb(connectionString))
         {
             await AppStartup.InitializeDatabaseAsync(connectionString, db, NullLogger.Instance);
 
-            var indexes = await IndexNamesAsync(db);
-            await Assert.That(indexes).Contains("IX_video_stats_daily_snapshot_date");
-            await Assert.That(indexes).Contains("IX_channel_stats_daily_snapshot_date");
+            var run = await db.CollectionRuns.SingleAsync();
+            await Assert.That(run.Status).IsEqualTo(CollectionRunStatus.Failed);
+            await Assert.That(run.FinishedAt).IsNotNull();
+            await Assert.That(run.Error).IsEqualTo("프로세스 종료로 중단됨");
         }
     }
 
-    private static async Task<List<string>> IndexNamesAsync(AppDbContext db) =>
+    private static async Task<List<string>> TableNamesAsync(AppDbContext db) =>
         await db.Database
-            .SqlQueryRaw<string>("""SELECT name AS "Value" FROM sqlite_master WHERE type = 'index'""")
+            .SqlQueryRaw<string>("""SELECT name AS "Value" FROM sqlite_master WHERE type = 'table'""")
             .ToListAsync();
 
     private static AppDbContext CreateDb(string connectionString) => new(

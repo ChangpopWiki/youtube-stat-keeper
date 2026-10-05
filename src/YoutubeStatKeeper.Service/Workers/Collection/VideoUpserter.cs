@@ -36,7 +36,7 @@ public class VideoUpserter
             _stats[(stats.VideoId, stats.SnapshotDate)] = stats;
     }
 
-    public async Task<ProcessResult> ProcessAsync(VideoDto dto, DateOnly today, CancellationToken ct)
+    public async Task<ProcessResult> ProcessAsync(VideoDto dto, DateOnly today, int runId, CancellationToken ct)
     {
         var existing = await FindVideoAsync(dto.VideoId, ct);
         var isNew = false;
@@ -45,95 +45,44 @@ public class VideoUpserter
         if (existing is null)
         {
             isNew = true;
-            // New video: insert + initial metadata history snapshot
-            var video = new Video
-            {
-                VideoId = dto.VideoId,
-                Title = dto.Title,
-                ChannelId = dto.ChannelId,
-                ChannelTitle = dto.ChannelTitle,
-                PublishedAt = dto.PublishedAt,
-                Duration = dto.DurationSeconds,
-                Tags = dto.Tags,
-                Description = dto.Description,
-                CategoryId = dto.CategoryId,
-                ViewCount = dto.ViewCount,
-                LikeCount = dto.LikeCount,
-                CommentCount = dto.CommentCount,
-                IsAvailable = true,
-                IsTracked = true,
-                UpdatedAt = DateTime.UtcNow
-            };
+            var video = new Video { VideoId = dto.VideoId };
+            ApplyMetadata(video, dto);
+            ApplyStats(video, dto);
+            video.Status = CollectionStatus.Available;
+            video.UpdatedAt = DateTime.UtcNow;
             _db.Videos.Add(video);
             _videos[video.VideoId] = video;
 
-            _db.VideoMetadataHistories.Add(new VideoMetadataHistory
-            {
-                VideoId = dto.VideoId,
-                Title = dto.Title,
-                ChannelId = dto.ChannelId,
-                ChannelTitle = dto.ChannelTitle,
-                PublishedAt = dto.PublishedAt,
-                Duration = dto.DurationSeconds,
-                Tags = dto.Tags,
-                Description = dto.Description,
-                CategoryId = dto.CategoryId,
-                RecordedDate = today
-            });
-
+            _db.VideoMetadataHistories.Add(CreateMetadataSnapshot(dto, today, runId));
             _db.VideoStatusHistories.Add(new VideoStatusHistory
             {
                 VideoId = dto.VideoId,
                 Status = CollectionStatus.Available,
-                RecordedDate = today
+                RecordedDate = today,
+                RunId = runId
             });
         }
         else
         {
-            var wasAvailable = existing.IsAvailable && existing.IsTracked;
-            // Existing video: check for metadata changes
             if (HasMetadataChanged(existing, dto))
             {
                 metadataChanged = true;
-                _db.VideoMetadataHistories.Add(new VideoMetadataHistory
-                {
-                    VideoId = dto.VideoId,
-                    Title = dto.Title,
-                    ChannelId = dto.ChannelId,
-                    ChannelTitle = dto.ChannelTitle,
-                    PublishedAt = dto.PublishedAt,
-                    Duration = dto.DurationSeconds,
-                    Tags = dto.Tags,
-                    Description = dto.Description,
-                    CategoryId = dto.CategoryId,
-                    RecordedDate = today
-                });
-
-                existing.Title = dto.Title;
-                existing.ChannelId = dto.ChannelId;
-                existing.ChannelTitle = dto.ChannelTitle;
-                existing.PublishedAt = dto.PublishedAt;
-                existing.Duration = dto.DurationSeconds;
-                existing.Tags = dto.Tags;
-                existing.Description = dto.Description;
-                existing.CategoryId = dto.CategoryId;
+                _db.VideoMetadataHistories.Add(CreateMetadataSnapshot(dto, today, runId));
+                ApplyMetadata(existing, dto);
             }
 
-            // Update stats
-            existing.ViewCount = dto.ViewCount;
-            existing.LikeCount = dto.LikeCount;
-            existing.CommentCount = dto.CommentCount;
-            existing.IsAvailable = true;
-            existing.IsTracked = true;
+            ApplyStats(existing, dto);
             existing.UpdatedAt = DateTime.UtcNow;
 
-            if (!wasAvailable)
+            if (existing.Status != CollectionStatus.Available)
             {
+                existing.Status = CollectionStatus.Available;
                 _db.VideoStatusHistories.Add(new VideoStatusHistory
                 {
                     VideoId = dto.VideoId,
                     Status = CollectionStatus.Available,
-                    RecordedDate = today
+                    RecordedDate = today,
+                    RunId = runId
                 });
             }
         }
@@ -148,7 +97,8 @@ public class VideoUpserter
                 SnapshotDate = today,
                 ViewCount = dto.ViewCount,
                 LikeCount = dto.LikeCount,
-                CommentCount = dto.CommentCount
+                CommentCount = dto.CommentCount,
+                RunId = runId
             };
             _db.VideoStatsDailies.Add(stats);
             _stats[(stats.VideoId, stats.SnapshotDate)] = stats;
@@ -158,6 +108,7 @@ public class VideoUpserter
             existingStats.ViewCount = dto.ViewCount;
             existingStats.LikeCount = dto.LikeCount;
             existingStats.CommentCount = dto.CommentCount;
+            existingStats.RunId = runId;
         }
 
         return new ProcessResult(isNew, metadataChanged);
@@ -179,6 +130,58 @@ public class VideoUpserter
         return await _db.VideoStatsDailies.FindAsync([videoId, today], ct);
     }
 
+    private static void ApplyMetadata(Video video, VideoDto dto)
+    {
+        video.Title = dto.Title;
+        video.ChannelId = dto.ChannelId;
+        video.ChannelTitle = dto.ChannelTitle;
+        video.PublishedAt = dto.PublishedAt;
+        video.Duration = dto.DurationSeconds;
+        video.Tags = dto.Tags;
+        video.Description = dto.Description;
+        video.CategoryId = dto.CategoryId;
+        video.PrivacyStatus = dto.PrivacyStatus;
+        video.Embeddable = dto.Embeddable;
+        video.MadeForKids = dto.MadeForKids;
+        video.RegionAllowed = dto.RegionAllowed;
+        video.RegionBlocked = dto.RegionBlocked;
+        video.IsAgeRestricted = dto.IsAgeRestricted;
+        video.ScheduledStartAt = dto.ScheduledStartAt;
+        video.ActualStartAt = dto.ActualStartAt;
+        video.ActualEndAt = dto.ActualEndAt;
+    }
+
+    private static void ApplyStats(Video video, VideoDto dto)
+    {
+        video.ViewCount = dto.ViewCount;
+        video.LikeCount = dto.LikeCount;
+        video.CommentCount = dto.CommentCount;
+    }
+
+    private static VideoMetadataHistory CreateMetadataSnapshot(VideoDto dto, DateOnly today, int runId) => new()
+    {
+        VideoId = dto.VideoId,
+        Title = dto.Title,
+        ChannelId = dto.ChannelId,
+        ChannelTitle = dto.ChannelTitle,
+        PublishedAt = dto.PublishedAt,
+        Duration = dto.DurationSeconds,
+        Tags = dto.Tags,
+        Description = dto.Description,
+        CategoryId = dto.CategoryId,
+        PrivacyStatus = dto.PrivacyStatus,
+        Embeddable = dto.Embeddable,
+        MadeForKids = dto.MadeForKids,
+        RegionAllowed = dto.RegionAllowed,
+        RegionBlocked = dto.RegionBlocked,
+        IsAgeRestricted = dto.IsAgeRestricted,
+        ScheduledStartAt = dto.ScheduledStartAt,
+        ActualStartAt = dto.ActualStartAt,
+        ActualEndAt = dto.ActualEndAt,
+        RecordedDate = today,
+        RunId = runId
+    };
+
     internal static bool HasMetadataChanged(Video existing, VideoDto dto)
     {
         return existing.Title != dto.Title
@@ -188,6 +191,15 @@ public class VideoUpserter
             || existing.Duration != dto.DurationSeconds
             || existing.Tags != dto.Tags
             || existing.Description != dto.Description
-            || existing.CategoryId != dto.CategoryId;
+            || existing.CategoryId != dto.CategoryId
+            || existing.PrivacyStatus != dto.PrivacyStatus
+            || existing.Embeddable != dto.Embeddable
+            || existing.MadeForKids != dto.MadeForKids
+            || existing.RegionAllowed != dto.RegionAllowed
+            || existing.RegionBlocked != dto.RegionBlocked
+            || existing.IsAgeRestricted != dto.IsAgeRestricted
+            || existing.ScheduledStartAt != dto.ScheduledStartAt
+            || existing.ActualStartAt != dto.ActualStartAt
+            || existing.ActualEndAt != dto.ActualEndAt;
     }
 }

@@ -55,7 +55,6 @@ builder.Services.AddSingleton<IYouTubeClient, YouTubeClient>();
 builder.Services.AddScoped<RetryPolicy>();
 builder.Services.AddScoped<VideoUpserter>();
 builder.Services.AddScoped<ChannelUpserter>();
-builder.Services.AddScoped<CollectionSummaryWriter>();
 builder.Services.AddScoped<CollectionService>();
 builder.Services.AddHostedService<CollectionBackgroundService>();
 

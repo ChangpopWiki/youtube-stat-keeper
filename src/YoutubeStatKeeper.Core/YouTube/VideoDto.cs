@@ -12,5 +12,14 @@ public record VideoDto(
     string? CategoryId,
     long? ViewCount,
     long? LikeCount,
-    long? CommentCount
+    long? CommentCount,
+    string? PrivacyStatus = null,
+    bool? Embeddable = null,
+    bool? MadeForKids = null,
+    string? RegionAllowed = null,
+    string? RegionBlocked = null,
+    bool? IsAgeRestricted = null,
+    DateTime? ScheduledStartAt = null,
+    DateTime? ActualStartAt = null,
+    DateTime? ActualEndAt = null
 );

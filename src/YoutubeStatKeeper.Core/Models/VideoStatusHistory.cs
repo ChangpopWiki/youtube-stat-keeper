@@ -6,6 +6,7 @@ public class VideoStatusHistory
     public string VideoId { get; set; } = string.Empty;
     public CollectionStatus Status { get; set; }
     public DateOnly RecordedDate { get; set; }
+    public int RunId { get; set; }
 
     public Video? Video { get; set; }
 }

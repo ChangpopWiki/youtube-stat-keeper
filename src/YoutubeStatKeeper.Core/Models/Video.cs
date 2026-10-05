@@ -11,10 +11,18 @@ public class Video
     public string? Tags { get; set; }
     public string? Description { get; set; }
     public string? CategoryId { get; set; }
+    public string? PrivacyStatus { get; set; }
+    public bool? Embeddable { get; set; }
+    public bool? MadeForKids { get; set; }
+    public string? RegionAllowed { get; set; }
+    public string? RegionBlocked { get; set; }
+    public bool? IsAgeRestricted { get; set; }
+    public DateTime? ScheduledStartAt { get; set; }
+    public DateTime? ActualStartAt { get; set; }
+    public DateTime? ActualEndAt { get; set; }
     public long? ViewCount { get; set; }
     public long? LikeCount { get; set; }
     public long? CommentCount { get; set; }
-    public bool IsAvailable { get; set; } = true;
-    public bool IsTracked { get; set; } = true;
+    public CollectionStatus Status { get; set; } = CollectionStatus.Available;
     public DateTime UpdatedAt { get; set; }
 }

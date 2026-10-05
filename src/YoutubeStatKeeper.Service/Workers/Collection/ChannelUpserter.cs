@@ -36,7 +36,7 @@ public class ChannelUpserter
             _stats[(stats.ChannelId, stats.SnapshotDate)] = stats;
     }
 
-    public async Task<ProcessResult> ProcessAsync(ChannelDto dto, DateOnly today, CancellationToken ct)
+    public async Task<ProcessResult> ProcessAsync(ChannelDto dto, DateOnly today, int runId, CancellationToken ct)
     {
         var existing = await FindChannelAsync(dto.ChannelId, ct);
         var isNew = false;
@@ -45,76 +45,44 @@ public class ChannelUpserter
         if (existing is null)
         {
             isNew = true;
-            var channel = new Channel
-            {
-                ChannelId = dto.ChannelId,
-                Title = dto.Title,
-                Description = dto.Description,
-                CustomUrl = dto.CustomUrl,
-                PublishedAt = dto.PublishedAt,
-                SubscriberCount = dto.SubscriberCount,
-                ViewCount = dto.ViewCount,
-                VideoCount = dto.VideoCount,
-                IsAvailable = true,
-                IsTracked = true,
-                UpdatedAt = DateTime.UtcNow
-            };
+            var channel = new Channel { ChannelId = dto.ChannelId };
+            ApplyMetadata(channel, dto);
+            ApplyStats(channel, dto);
+            channel.Status = CollectionStatus.Available;
+            channel.UpdatedAt = DateTime.UtcNow;
             _db.Channels.Add(channel);
             _channels[channel.ChannelId] = channel;
 
-            _db.ChannelMetadataHistories.Add(new ChannelMetadataHistory
-            {
-                ChannelId = dto.ChannelId,
-                Title = dto.Title,
-                Description = dto.Description,
-                CustomUrl = dto.CustomUrl,
-                PublishedAt = dto.PublishedAt,
-                RecordedDate = today
-            });
-
+            _db.ChannelMetadataHistories.Add(CreateMetadataSnapshot(dto, today, runId));
             _db.ChannelStatusHistories.Add(new ChannelStatusHistory
             {
                 ChannelId = dto.ChannelId,
                 Status = CollectionStatus.Available,
-                RecordedDate = today
+                RecordedDate = today,
+                RunId = runId
             });
         }
         else
         {
-            var wasAvailable = existing.IsAvailable && existing.IsTracked;
             if (HasMetadataChanged(existing, dto))
             {
                 metadataChanged = true;
-                _db.ChannelMetadataHistories.Add(new ChannelMetadataHistory
-                {
-                    ChannelId = dto.ChannelId,
-                    Title = dto.Title,
-                    Description = dto.Description,
-                    CustomUrl = dto.CustomUrl,
-                    PublishedAt = dto.PublishedAt,
-                    RecordedDate = today
-                });
-
-                existing.Title = dto.Title;
-                existing.Description = dto.Description;
-                existing.CustomUrl = dto.CustomUrl;
-                existing.PublishedAt = dto.PublishedAt;
+                _db.ChannelMetadataHistories.Add(CreateMetadataSnapshot(dto, today, runId));
+                ApplyMetadata(existing, dto);
             }
 
-            existing.SubscriberCount = dto.SubscriberCount;
-            existing.ViewCount = dto.ViewCount;
-            existing.VideoCount = dto.VideoCount;
-            existing.IsAvailable = true;
-            existing.IsTracked = true;
+            ApplyStats(existing, dto);
             existing.UpdatedAt = DateTime.UtcNow;
 
-            if (!wasAvailable)
+            if (existing.Status != CollectionStatus.Available)
             {
+                existing.Status = CollectionStatus.Available;
                 _db.ChannelStatusHistories.Add(new ChannelStatusHistory
                 {
                     ChannelId = dto.ChannelId,
                     Status = CollectionStatus.Available,
-                    RecordedDate = today
+                    RecordedDate = today,
+                    RunId = runId
                 });
             }
         }
@@ -129,7 +97,8 @@ public class ChannelUpserter
                 SnapshotDate = today,
                 SubscriberCount = dto.SubscriberCount,
                 ViewCount = dto.ViewCount,
-                VideoCount = dto.VideoCount
+                VideoCount = dto.VideoCount,
+                RunId = runId
             };
             _db.ChannelStatsDailies.Add(stats);
             _stats[(stats.ChannelId, stats.SnapshotDate)] = stats;
@@ -139,6 +108,7 @@ public class ChannelUpserter
             existingStats.SubscriberCount = dto.SubscriberCount;
             existingStats.ViewCount = dto.ViewCount;
             existingStats.VideoCount = dto.VideoCount;
+            existingStats.RunId = runId;
         }
 
         return new ProcessResult(isNew, metadataChanged);
@@ -159,6 +129,33 @@ public class ChannelUpserter
 
         return await _db.ChannelStatsDailies.FindAsync([channelId, today], ct);
     }
+
+    private static void ApplyMetadata(Channel channel, ChannelDto dto)
+    {
+        channel.Title = dto.Title;
+        channel.Description = dto.Description;
+        channel.CustomUrl = dto.CustomUrl;
+        channel.PublishedAt = dto.PublishedAt;
+    }
+
+    private static void ApplyStats(Channel channel, ChannelDto dto)
+    {
+        channel.SubscriberCount = dto.SubscriberCount;
+        channel.HiddenSubscriberCount = dto.HiddenSubscriberCount;
+        channel.ViewCount = dto.ViewCount;
+        channel.VideoCount = dto.VideoCount;
+    }
+
+    private static ChannelMetadataHistory CreateMetadataSnapshot(ChannelDto dto, DateOnly today, int runId) => new()
+    {
+        ChannelId = dto.ChannelId,
+        Title = dto.Title,
+        Description = dto.Description,
+        CustomUrl = dto.CustomUrl,
+        PublishedAt = dto.PublishedAt,
+        RecordedDate = today,
+        RunId = runId
+    };
 
     internal static bool HasMetadataChanged(Channel existing, ChannelDto dto)
     {

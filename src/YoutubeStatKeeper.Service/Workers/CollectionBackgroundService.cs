@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using YoutubeStatKeeper.Core.Data;
+using YoutubeStatKeeper.Core.Models;
 using YoutubeStatKeeper.Service.Workers.Collection;
 
 namespace YoutubeStatKeeper.Service.Workers;
@@ -89,8 +90,9 @@ public class CollectionBackgroundService(
         var kstToday = DateOnly.FromDateTime(nowKst);
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var exists = await db.VideoStatsDailies.AnyAsync(v => v.SnapshotDate == kstToday, ct);
-        return !exists;
+        var succeeded = await db.CollectionRuns.AnyAsync(
+            r => r.SnapshotDate == kstToday && r.Status == CollectionRunStatus.Succeeded, ct);
+        return !succeeded;
     }
 
     private async Task RunCollectionWithRetryAsync(CancellationToken ct)

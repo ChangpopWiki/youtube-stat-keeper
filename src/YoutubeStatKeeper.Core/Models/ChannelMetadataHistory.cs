@@ -9,6 +9,7 @@ public class ChannelMetadataHistory
     public string? CustomUrl { get; set; }
     public DateTime? PublishedAt { get; set; }
     public DateOnly RecordedDate { get; set; }
+    public int RunId { get; set; }
 
     public Channel? Channel { get; set; }
 }

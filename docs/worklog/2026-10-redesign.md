@@ -35,9 +35,9 @@ PLAN.md의 목표 설계로 현재 구현을 옮기는 작업 문서. 완료되�
 
 | 단계 | 내용 | 상태 |
 |---|---|---|
-| 0 | 저장소 정리: `.gitignore` 정리, `graphify-out/` 삭제, 현재 상태 첫 커밋 | 예정 |
-| 1 | 스키마: EF Migrations 전환(베이스라인), `collection_runs`, 단일 `status`, `run_id`, 신규 필드 | 예정 |
-| 2 | 수집: Fetch/Validate/Apply 파이프라인, 스케줄러 재작성(같은 날 재시도, 동시 실행 방지), YouTube 클라이언트 part 확장. `CollectionSummaryWriter`/`collection.log`, `AppStartup.SchemaUpgrades` 제거 | 예정 |
+| 0 | 저장소 정리: `.gitignore` 정리, `graphify-out/` 삭제, 현재 상태 첫 커밋 | 완료 |
+| 1 | 스키마: EF Migrations 전환(베이스라인), `collection_runs`, 단일 `status`, `run_id`, 신규 필드. 스키마에 맞춘 최소 수정 포함 — YouTube 클라이언트 part 확장, 기존 흐름에 run 생성/완료/실패 기록, `CollectionSummaryWriter`/`collection.log`·`SchemaUpgrades` 제거, 기동 시 중단된 `Running` 정리 | 완료 |
+| 2 | 수집: Fetch/Validate/Apply 파이프라인으로 재구성, 스케줄러 재작성(같은 날 재시도, `Running` 충돌 처리) | 예정 |
 | 3 | 소스: `VideoSource:Type`, Cargo 페이징/`order_by`/에러 처리, ID 검증, 소스 이상 가드 | 예정 |
 | 4 | 기존 데이터 이관 (아래) 후 이관 명령 삭제 | 예정 |
 | 5 | 설정 검증, 응답 DTO, `/collection-runs`, `/health` | 예정 |
@@ -52,7 +52,7 @@ PLAN.md의 목표 설계로 현재 구현을 옮기는 작업 문서. 완료되�
 1. 구 DB 백업 (`var/`의 기존 `.bak` 파일들은 이관 확인 후 정리)
 2. 마이그레이션으로 새 DB 생성 → 구 DB를 `ATTACH`하여 테이블 복사
 3. 플래그 → `status`: `is_tracked=false` → Untracked, 그 외 `is_available=false` → Unavailable, 그 외 Available
-4. 구 통계의 snapshot_date마다 합성 run 생성(`status=Succeeded`, `trigger`는 이관 전용 값 `Imported` — 이관 후에도 enum 값으로는 남겨야 함), `*_stats_daily.run_id` 연결
+4. 구 DB의 모든 날짜(통계 snapshot_date ∪ 메타데이터·상태 이력 recorded_date)마다 합성 run 생성(`status=Succeeded`, `trigger`는 이관 전용 값 `Imported` — 이관 후에도 enum 값으로는 남겨야 함), `*_stats_daily`·`*_metadata_history`·`*_status_history`의 `run_id` 연결(새 스키마에서 모두 필수 FK)
    - `started_at`: `var/log/collection.log`에 그 날짜 기록이 있으면 **마지막** 항목 시각(그날 값을 마지막으로 덮어쓴 실행), 없으면 해당 날짜 00:00 KST
 5. 신규 필드 백필: 1회 Fetch 후 신규 필드만 `videos`/`channels`와 각 항목의 **최신 metadata_history 행에 제자리 기록**
    - 일반 Apply로 처리하면 "null → 값"이 변경으로 감지되어 전 영상에 가짜 메타데이터 변경 이력이 생긴다.
@@ -60,5 +60,7 @@ PLAN.md의 목표 설계로 현재 구현을 옮기는 작업 문서. 완료되�
 6. 검증: 행 수 비교(테이블별), 표본 영상의 통계 시계열·상태 이력 대조
 
 ## 메모
+
+- 1단계부터 구 스키마 DB로는 기동이 거부된다(`AppStartup.EnsureNotLegacySchemaAsync`). 이관 전까지 개발 실행은 `ConnectionStrings__Default`를 새 파일 경로로 지정한다. 이관 완료 후 이 검사도 이관 명령과 함께 삭제한다.
 
 - `Imported` trigger를 계약 값(`Scheduled | Manual`)에 넣을지: 이관 데이터가 남아 있는 한 DB에 존재하므로 enum에서는 지울 수 없다. PLAN §3에는 정규 값만 적고, 이관 완료 후 PLAN에 "과거 이관분은 `Imported`"를 한 줄 추가할지 그때 결정.

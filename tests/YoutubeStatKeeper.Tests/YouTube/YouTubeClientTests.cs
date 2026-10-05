@@ -18,4 +18,16 @@ public class YouTubeClientTests
         var result = YouTubeClient.ParseDuration(input);
         await Assert.That(result).IsEqualTo(expected);
     }
+
+    [Test]
+    public async Task JoinRegions_Null_ReturnsNull()
+    {
+        await Assert.That(YouTubeClient.JoinRegions(null)).IsNull();
+    }
+
+    [Test]
+    public async Task JoinRegions_Unsorted_ReturnsSortedCommaSeparated()
+    {
+        await Assert.That(YouTubeClient.JoinRegions(["US", "KR", "JP"])).IsEqualTo("JP,KR,US");
+    }
 }

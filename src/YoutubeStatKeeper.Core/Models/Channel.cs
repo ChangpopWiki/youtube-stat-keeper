@@ -8,9 +8,9 @@ public class Channel
     public string? CustomUrl { get; set; }
     public DateTime? PublishedAt { get; set; }
     public long? SubscriberCount { get; set; }
+    public bool? HiddenSubscriberCount { get; set; }
     public long? ViewCount { get; set; }
     public long? VideoCount { get; set; }
-    public bool IsAvailable { get; set; } = true;
-    public bool IsTracked { get; set; } = true;
+    public CollectionStatus Status { get; set; } = CollectionStatus.Available;
     public DateTime UpdatedAt { get; set; }
 }

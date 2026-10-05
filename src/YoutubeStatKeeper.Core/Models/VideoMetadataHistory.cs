@@ -12,7 +12,17 @@ public class VideoMetadataHistory
     public string? Tags { get; set; }
     public string? Description { get; set; }
     public string? CategoryId { get; set; }
+    public string? PrivacyStatus { get; set; }
+    public bool? Embeddable { get; set; }
+    public bool? MadeForKids { get; set; }
+    public string? RegionAllowed { get; set; }
+    public string? RegionBlocked { get; set; }
+    public bool? IsAgeRestricted { get; set; }
+    public DateTime? ScheduledStartAt { get; set; }
+    public DateTime? ActualStartAt { get; set; }
+    public DateTime? ActualEndAt { get; set; }
     public DateOnly RecordedDate { get; set; }
+    public int RunId { get; set; }
 
     public Video? Video { get; set; }
 }
