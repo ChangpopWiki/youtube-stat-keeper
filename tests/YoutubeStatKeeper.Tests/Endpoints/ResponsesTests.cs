@@ -10,7 +10,8 @@ public class ResponsesTests
     {
         var r = VideoResponse.From(new Video
         {
-            VideoId = "v1", Duration = 123, Tags = "a,b", RegionAllowed = "JP,KR", RegionBlocked = "US",
+            VideoId = "v1",
+            Metadata = new VideoMetadata("T", "c1", "Ch", null, 123, Tags: "a,b", RegionAllowed: "JP,KR", RegionBlocked: "US"),
             Status = CollectionStatus.Unavailable,
         });
 
@@ -24,7 +25,7 @@ public class ResponsesTests
     [Test]
     public async Task VideoResponse_NullTags_EmptyArray_NullRegionsStayNull()
     {
-        var r = VideoResponse.From(new Video { VideoId = "v1" });
+        var r = VideoResponse.From(new Video { VideoId = "v1", Metadata = new VideoMetadata("T", "c1", "Ch", null, 0) });
 
         await Assert.That(r.Tags).IsEmpty();
         await Assert.That(r.RegionAllowed).IsNull();
@@ -44,7 +45,7 @@ public class ResponsesTests
         var published = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
         var r = ChannelResponse.From(new Channel
         {
-            ChannelId = "c1", Title = "T", Description = "D", CustomUrl = "@t", PublishedAt = published,
+            ChannelId = "c1", Metadata = new ChannelMetadata("T", "D", "@t", published),
             SubscriberCount = 10, HiddenSubscriberCount = false, ViewCount = 20, VideoCount = 3,
             Status = CollectionStatus.Untracked,
         });

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using YoutubeStatKeeper.Core.Data;
@@ -17,7 +18,7 @@ public static class CollectionEndpoints
         app.MapGet("/health", GetHealth);
     }
 
-    private static async Task<IResult> GetCollectionRuns(int? limit, AppDbContext db, CancellationToken ct)
+    private static async Task<Ok<List<CollectionRunResponse>>> GetCollectionRuns(int? limit, AppDbContext db, CancellationToken ct)
     {
         var take = Math.Clamp(limit ?? DefaultRunLimit, 1, MaxRunLimit);
         var runs = await db.CollectionRuns
@@ -27,11 +28,12 @@ public static class CollectionEndpoints
             .Take(take)
             .ToListAsync(ct);
 
-        return Results.Ok(runs.Select(CollectionRunResponse.From));
+        return TypedResults.Ok(runs.Select(CollectionRunResponse.From).ToList());
     }
 
     // 정상이면 200, 아니면 503. 판정 근거를 함께 반환한다.
-    private static async Task<IResult> GetHealth(AppDbContext db, IOptions<CollectionOptions> options, CancellationToken ct)
+    private static async Task<JsonHttpResult<HealthResponse>> GetHealth(
+        AppDbContext db, IOptions<CollectionOptions> options, TimeProvider time, CancellationToken ct)
     {
         var lastSucceeded = await db.CollectionRuns
             .AsNoTracking()
@@ -40,14 +42,14 @@ public static class CollectionEndpoints
             .ThenByDescending(r => r.StartedAt)
             .FirstOrDefaultAsync(ct);
 
-        var evaluation = CollectionHealth.Evaluate(DateTime.UtcNow, options.Value, lastSucceeded);
+        var evaluation = CollectionHealth.Evaluate(time.UtcNow, options.Value, lastSucceeded);
         var body = new HealthResponse(
             evaluation.Healthy ? "Healthy" : "Unhealthy",
             evaluation.Reason,
             evaluation.ExpectedSnapshotDate,
             lastSucceeded is null ? null : CollectionRunResponse.From(lastSucceeded));
 
-        return Results.Json(body, statusCode: evaluation.Healthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
+        return TypedResults.Json(body, statusCode: evaluation.Healthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
     }
 }
 

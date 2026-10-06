@@ -8,6 +8,7 @@ namespace YoutubeStatKeeper.Tests.Endpoints;
 public class ApiEndpointTests
 {
     private static readonly DateTime Published = new(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+    private static readonly VideoMetadata MinimalMetadata = new("Title", "c1", "Ch", null, 0);
 
     private static async Task<JsonElement> GetJsonAsync(HttpClient client, string url, HttpStatusCode expected = HttpStatusCode.OK)
     {
@@ -32,8 +33,9 @@ public class ApiEndpointTests
         {
             db.Videos.Add(new Video
             {
-                VideoId = "v1", Title = "Title", ChannelId = "c1", ChannelTitle = "Ch", PublishedAt = Published,
-                Duration = 3723, Tags = "a,b", RegionAllowed = "JP,KR", Status = CollectionStatus.Unavailable,
+                VideoId = "v1",
+                Metadata = new VideoMetadata("Title", "c1", "Ch", Published, 3723, Tags: "a,b", RegionAllowed: "JP,KR"),
+                Status = CollectionStatus.Unavailable,
                 UpdatedAt = DateTime.UtcNow,
             });
             return Task.CompletedTask;
@@ -60,7 +62,7 @@ public class ApiEndpointTests
         await using var factory = new ApiFactory();
         await factory.SeedAsync(db =>
         {
-            db.Videos.Add(new Video { VideoId = "v1", UpdatedAt = DateTime.UtcNow });
+            db.Videos.Add(new Video { VideoId = "v1", Metadata = MinimalMetadata, UpdatedAt = DateTime.UtcNow });
             return Task.CompletedTask;
         });
 
@@ -85,7 +87,7 @@ public class ApiEndpointTests
         await factory.SeedAsync(db =>
         {
             db.CollectionRuns.Add(NewRun(new DateOnly(2026, 10, 1), Published));
-            db.Videos.Add(new Video { VideoId = "v1", UpdatedAt = DateTime.UtcNow });
+            db.Videos.Add(new Video { VideoId = "v1", Metadata = MinimalMetadata, UpdatedAt = DateTime.UtcNow });
             foreach (var d in new[] { 3, 1, 2, 4 })
                 db.VideoStatsDailies.Add(new VideoStatsDaily
                 {
@@ -113,7 +115,7 @@ public class ApiEndpointTests
         await factory.SeedAsync(db =>
         {
             db.CollectionRuns.Add(NewRun(new DateOnly(2026, 10, 1), Published));
-            db.Videos.Add(new Video { VideoId = "v1", UpdatedAt = DateTime.UtcNow });
+            db.Videos.Add(new Video { VideoId = "v1", Metadata = MinimalMetadata, UpdatedAt = DateTime.UtcNow });
             db.VideoStatusHistories.Add(new VideoStatusHistory
             {
                 VideoId = "v1", Status = CollectionStatus.Untracked, RecordedDate = new DateOnly(2026, 10, 1), RunId = 1,
@@ -140,7 +142,7 @@ public class ApiEndpointTests
         {
             db.Channels.Add(new Channel
             {
-                ChannelId = "c1", Title = "Ch", PublishedAt = Published, SubscriberCount = 5,
+                ChannelId = "c1", Metadata = new ChannelMetadata("Ch", null, null, Published), SubscriberCount = 5,
                 Status = CollectionStatus.Available, UpdatedAt = DateTime.UtcNow,
             });
             return Task.CompletedTask;

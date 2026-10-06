@@ -5,7 +5,7 @@ namespace YoutubeStatKeeper.Tests.Workers.Collection;
 
 public class RetryPolicyTests
 {
-    private static RetryPolicy CreateRetryPolicy() => new(NullLogger<RetryPolicy>.Instance);
+    private static RetryPolicy CreateRetryPolicy() => new(TimeProvider.System, NullLogger<RetryPolicy>.Instance);
 
     [Test]
     public async Task RetryAsync_SucceedsFirstTry()

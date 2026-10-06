@@ -29,13 +29,17 @@ public sealed record VideoResponse(
     long? CommentCount,
     CollectionStatus Status)
 {
-    public static VideoResponse From(Video v) => new(
-        v.VideoId, v.Title, v.ChannelId, v.ChannelTitle, v.PublishedAt, v.Duration,
-        SplitList(v.Tags) ?? [], v.Description, v.CategoryId,
-        v.PrivacyStatus, v.Embeddable, v.MadeForKids,
-        SplitList(v.RegionAllowed), SplitList(v.RegionBlocked), v.IsAgeRestricted,
-        v.ScheduledStartAt, v.ActualStartAt, v.ActualEndAt,
-        v.ViewCount, v.LikeCount, v.CommentCount, v.Status);
+    public static VideoResponse From(Video v)
+    {
+        var m = v.Metadata;
+        return new(
+            v.VideoId, m.Title, m.ChannelId, m.ChannelTitle, m.PublishedAt, m.DurationSeconds,
+            SplitList(m.Tags) ?? [], m.Description, m.CategoryId,
+            m.PrivacyStatus, m.Embeddable, m.MadeForKids,
+            SplitList(m.RegionAllowed), SplitList(m.RegionBlocked), m.IsAgeRestricted,
+            m.ScheduledStartAt, m.ActualStartAt, m.ActualEndAt,
+            v.ViewCount, v.LikeCount, v.CommentCount, v.Status);
+    }
 
     // 저장 형식(콤마 연결)을 배열로 되돌린다. null은 "정보 없음"으로 유지한다.
     internal static IReadOnlyList<string>? SplitList(string? joined) =>
@@ -74,12 +78,16 @@ public sealed record VideoMetadataResponse(
     DateTime? ActualStartAt,
     DateTime? ActualEndAt)
 {
-    public static VideoMetadataResponse From(VideoMetadataHistory h) => new(
-        h.RecordedDate, h.RunId, h.Title, h.ChannelId, h.ChannelTitle, h.PublishedAt, h.Duration,
-        VideoResponse.SplitList(h.Tags) ?? [], h.Description, h.CategoryId,
-        h.PrivacyStatus, h.Embeddable, h.MadeForKids,
-        VideoResponse.SplitList(h.RegionAllowed), VideoResponse.SplitList(h.RegionBlocked), h.IsAgeRestricted,
-        h.ScheduledStartAt, h.ActualStartAt, h.ActualEndAt);
+    public static VideoMetadataResponse From(VideoMetadataHistory h)
+    {
+        var m = h.Metadata;
+        return new(
+            h.RecordedDate, h.RunId, m.Title, m.ChannelId, m.ChannelTitle, m.PublishedAt, m.DurationSeconds,
+            VideoResponse.SplitList(m.Tags) ?? [], m.Description, m.CategoryId,
+            m.PrivacyStatus, m.Embeddable, m.MadeForKids,
+            VideoResponse.SplitList(m.RegionAllowed), VideoResponse.SplitList(m.RegionBlocked), m.IsAgeRestricted,
+            m.ScheduledStartAt, m.ActualStartAt, m.ActualEndAt);
+    }
 }
 
 public sealed record ChannelResponse(
@@ -95,7 +103,7 @@ public sealed record ChannelResponse(
     CollectionStatus Status)
 {
     public static ChannelResponse From(Channel c) => new(
-        c.ChannelId, c.Title, c.Description, c.CustomUrl, c.PublishedAt,
+        c.ChannelId, c.Metadata.Title, c.Metadata.Description, c.Metadata.CustomUrl, c.Metadata.PublishedAt,
         c.SubscriberCount, c.HiddenSubscriberCount, c.ViewCount, c.VideoCount, c.Status);
 }
 
@@ -119,7 +127,7 @@ public sealed record ChannelMetadataResponse(
     DateTime? PublishedAt)
 {
     public static ChannelMetadataResponse From(ChannelMetadataHistory h) =>
-        new(h.RecordedDate, h.RunId, h.Title, h.Description, h.CustomUrl, h.PublishedAt);
+        new(h.RecordedDate, h.RunId, h.Metadata.Title, h.Metadata.Description, h.Metadata.CustomUrl, h.Metadata.PublishedAt);
 }
 
 public sealed record StatusHistoryResponse(

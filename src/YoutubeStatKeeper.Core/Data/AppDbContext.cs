@@ -5,7 +5,7 @@ using YoutubeStatKeeper.Core.Models;
 
 namespace YoutubeStatKeeper.Core.Data;
 
-public class AppDbContext : DbContext
+public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
     public DbSet<CollectionRun> CollectionRuns => Set<CollectionRun>();
     public DbSet<Video> Videos => Set<Video>();
@@ -16,10 +16,6 @@ public class AppDbContext : DbContext
     public DbSet<ChannelMetadataHistory> ChannelMetadataHistories => Set<ChannelMetadataHistory>();
     public DbSet<ChannelStatsDaily> ChannelStatsDailies => Set<ChannelStatsDaily>();
     public DbSet<ChannelStatusHistory> ChannelStatusHistories => Set<ChannelStatusHistory>();
-
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
-    {
-    }
 
     // SQLite는 DateTime을 Kind 없이 저장하므로, 읽을 때 UTC로 지정한다(직렬화 시 "Z" 표기).
     // 이 앱은 모든 시각을 UTC로 저장한다.
@@ -75,15 +71,7 @@ public class AppDbContext : DbContext
             entity.ToTable("videos");
             entity.HasKey(e => e.VideoId);
             entity.Property(e => e.VideoId).HasColumnName("video_id").HasMaxLength(20);
-            entity.Property(e => e.Title).HasColumnName("title");
-            entity.Property(e => e.ChannelId).HasColumnName("channel_id").HasMaxLength(30);
-            entity.Property(e => e.ChannelTitle).HasColumnName("channel_title");
-            entity.Property(e => e.PublishedAt).HasColumnName("published_at");
-            entity.Property(e => e.Duration).HasColumnName("duration");
-            entity.Property(e => e.Tags).HasColumnName("tags");
-            entity.Property(e => e.Description).HasColumnName("description");
-            entity.Property(e => e.CategoryId).HasColumnName("category_id");
-            ConfigureVideoExtendedMetadata(entity);
+            entity.ComplexProperty(e => e.Metadata, ConfigureVideoMetadata);
             entity.Property(e => e.ViewCount).HasColumnName("view_count");
             entity.Property(e => e.LikeCount).HasColumnName("like_count");
             entity.Property(e => e.CommentCount).HasColumnName("comment_count");
@@ -98,15 +86,7 @@ public class AppDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.VideoId).HasColumnName("video_id").HasMaxLength(20);
-            entity.Property(e => e.Title).HasColumnName("title");
-            entity.Property(e => e.ChannelId).HasColumnName("channel_id").HasMaxLength(30);
-            entity.Property(e => e.ChannelTitle).HasColumnName("channel_title");
-            entity.Property(e => e.PublishedAt).HasColumnName("published_at");
-            entity.Property(e => e.Duration).HasColumnName("duration");
-            entity.Property(e => e.Tags).HasColumnName("tags");
-            entity.Property(e => e.Description).HasColumnName("description");
-            entity.Property(e => e.CategoryId).HasColumnName("category_id");
-            ConfigureVideoExtendedMetadata(entity);
+            entity.ComplexProperty(e => e.Metadata, ConfigureVideoMetadata);
             entity.Property(e => e.RecordedDate).HasColumnName("recorded_date");
             ConfigureRunReference(entity);
 
@@ -163,10 +143,7 @@ public class AppDbContext : DbContext
             entity.ToTable("channels");
             entity.HasKey(e => e.ChannelId);
             entity.Property(e => e.ChannelId).HasColumnName("channel_id").HasMaxLength(30);
-            entity.Property(e => e.Title).HasColumnName("title");
-            entity.Property(e => e.Description).HasColumnName("description");
-            entity.Property(e => e.CustomUrl).HasColumnName("custom_url");
-            entity.Property(e => e.PublishedAt).HasColumnName("published_at");
+            entity.ComplexProperty(e => e.Metadata, ConfigureChannelMetadata);
             entity.Property(e => e.SubscriberCount).HasColumnName("subscriber_count");
             entity.Property(e => e.HiddenSubscriberCount).HasColumnName("hidden_subscriber_count");
             entity.Property(e => e.ViewCount).HasColumnName("view_count");
@@ -182,10 +159,7 @@ public class AppDbContext : DbContext
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.ChannelId).HasColumnName("channel_id").HasMaxLength(30);
-            entity.Property(e => e.Title).HasColumnName("title");
-            entity.Property(e => e.Description).HasColumnName("description");
-            entity.Property(e => e.CustomUrl).HasColumnName("custom_url");
-            entity.Property(e => e.PublishedAt).HasColumnName("published_at");
+            entity.ComplexProperty(e => e.Metadata, ConfigureChannelMetadata);
             entity.Property(e => e.RecordedDate).HasColumnName("recorded_date");
             ConfigureRunReference(entity);
 
@@ -237,18 +211,35 @@ public class AppDbContext : DbContext
         });
     }
 
-    // videos와 video_metadata_history가 공유하는 확장 정적 필드
-    private static void ConfigureVideoExtendedMetadata<T>(EntityTypeBuilder<T> entity) where T : class
+    // videos와 video_metadata_history가 같은 컬럼 구성을 쓴다.
+    private static void ConfigureVideoMetadata(ComplexPropertyBuilder<VideoMetadata> metadata)
     {
-        entity.Property<string?>("PrivacyStatus").HasColumnName("privacy_status").HasMaxLength(20);
-        entity.Property<bool?>("Embeddable").HasColumnName("embeddable");
-        entity.Property<bool?>("MadeForKids").HasColumnName("made_for_kids");
-        entity.Property<string?>("RegionAllowed").HasColumnName("region_allowed");
-        entity.Property<string?>("RegionBlocked").HasColumnName("region_blocked");
-        entity.Property<bool?>("IsAgeRestricted").HasColumnName("is_age_restricted");
-        entity.Property<DateTime?>("ScheduledStartAt").HasColumnName("scheduled_start_at");
-        entity.Property<DateTime?>("ActualStartAt").HasColumnName("actual_start_at");
-        entity.Property<DateTime?>("ActualEndAt").HasColumnName("actual_end_at");
+        metadata.Property(m => m.Title).HasColumnName("title");
+        metadata.Property(m => m.ChannelId).HasColumnName("channel_id").HasMaxLength(30);
+        metadata.Property(m => m.ChannelTitle).HasColumnName("channel_title");
+        metadata.Property(m => m.PublishedAt).HasColumnName("published_at");
+        metadata.Property(m => m.DurationSeconds).HasColumnName("duration");
+        metadata.Property(m => m.Tags).HasColumnName("tags");
+        metadata.Property(m => m.Description).HasColumnName("description");
+        metadata.Property(m => m.CategoryId).HasColumnName("category_id");
+        metadata.Property(m => m.PrivacyStatus).HasColumnName("privacy_status").HasMaxLength(20);
+        metadata.Property(m => m.Embeddable).HasColumnName("embeddable");
+        metadata.Property(m => m.MadeForKids).HasColumnName("made_for_kids");
+        metadata.Property(m => m.RegionAllowed).HasColumnName("region_allowed");
+        metadata.Property(m => m.RegionBlocked).HasColumnName("region_blocked");
+        metadata.Property(m => m.IsAgeRestricted).HasColumnName("is_age_restricted");
+        metadata.Property(m => m.ScheduledStartAt).HasColumnName("scheduled_start_at");
+        metadata.Property(m => m.ActualStartAt).HasColumnName("actual_start_at");
+        metadata.Property(m => m.ActualEndAt).HasColumnName("actual_end_at");
+    }
+
+    // channels와 channel_metadata_history가 같은 컬럼 구성을 쓴다.
+    private static void ConfigureChannelMetadata(ComplexPropertyBuilder<ChannelMetadata> metadata)
+    {
+        metadata.Property(m => m.Title).HasColumnName("title");
+        metadata.Property(m => m.Description).HasColumnName("description");
+        metadata.Property(m => m.CustomUrl).HasColumnName("custom_url");
+        metadata.Property(m => m.PublishedAt).HasColumnName("published_at");
     }
 
     // run은 이력·통계의 출처 기록이므로 run이 참조되는 동안 삭제할 수 없다.

@@ -35,7 +35,7 @@ public class CollectionFetcher(
             quotaUnits++;
         }
 
-        var channelIds = ReferencedChannelIds(videos).ToList();
+        var channelIds = CollectionSnapshot.ChannelIdsOf(videos).ToList();
         var channels = new List<ChannelDto>();
         foreach (var chunk in channelIds.Chunk(ApiBatchSize))
         {
@@ -45,7 +45,4 @@ public class CollectionFetcher(
 
         return new CollectionSnapshot(sourceIds, videos, channels, quotaUnits);
     }
-
-    internal static IEnumerable<string> ReferencedChannelIds(IEnumerable<VideoDto> videos) =>
-        videos.Select(v => v.ChannelId).Where(id => !string.IsNullOrEmpty(id)).Distinct();
 }

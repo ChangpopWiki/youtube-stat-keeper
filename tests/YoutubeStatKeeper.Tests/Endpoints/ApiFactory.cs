@@ -11,26 +11,18 @@ using YoutubeStatKeeper.Service.Workers;
 namespace YoutubeStatKeeper.Tests.Endpoints;
 
 // 임시 SQLite 파일 + 더미 설정으로 앱을 띄운다. 수집 백그라운드 서비스는 제거한다.
-public sealed class ApiFactory : WebApplicationFactory<Program>
+public sealed class ApiFactory(string? apiKey = "dummy", string timeKst = "00:00") : WebApplicationFactory<Program>
 {
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"ysk-api-{Guid.NewGuid():N}.db");
-    private readonly string? _apiKey;
-    private readonly string _timeKst;
-
-    public ApiFactory(string? apiKey = "dummy", string timeKst = "00:00")
-    {
-        _apiKey = apiKey;
-        _timeKst = timeKst;
-    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("ConnectionStrings:Default", $"Data Source={_path}");
-        if (_apiKey is not null)
-            builder.UseSetting("YouTube:ApiKey", _apiKey);
+        if (apiKey is not null)
+            builder.UseSetting("YouTube:ApiKey", apiKey);
         builder.UseSetting("VideoSource:Type", "cargo");
         builder.UseSetting("VideoSource:Url", "https://example.invalid/api.php?action=cargoquery&fields=Id");
-        builder.UseSetting("Collection:TimeKst", _timeKst);
+        builder.UseSetting("Collection:TimeKst", timeKst);
         builder.ConfigureTestServices(services =>
         {
             foreach (var d in services.Where(d => d.ImplementationType == typeof(CollectionBackgroundService)).ToList())

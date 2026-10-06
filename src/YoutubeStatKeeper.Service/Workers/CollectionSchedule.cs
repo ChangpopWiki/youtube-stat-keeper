@@ -16,7 +16,7 @@ public static class CollectionSchedule
 
     public static ScheduleDecision Decide(DateTime nowUtc, CollectionOptions options, IReadOnlyCollection<CollectionRun> todayRuns)
     {
-        var todayKst = DateOnly.FromDateTime(KstDate.UtcToKst(nowUtc));
+        var todayKst = KstDate.DateOf(nowUtc);
         var scheduledUtc = KstDate.KstToUtc(todayKst.ToDateTime(options.TimeKst));
         var nextScheduledUtc = scheduledUtc.AddDays(1);
 

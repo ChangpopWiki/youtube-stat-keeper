@@ -7,21 +7,14 @@ namespace YoutubeStatKeeper.Core.VideoSource;
 
 // MediaWiki Cargo action=cargoquery 결과를 전부 페이징해 ID 목록을 만든다.
 // 목록이 잘리면 빠진 영상이 모두 추적 제외로 기록되므로, 의심스러운 응답은 빈 결과가 아니라 예외로 처리한다.
-public class CargoVideoIdSource : IVideoIdSource
+public class CargoVideoIdSource(HttpClient httpClient, IOptions<VideoSourceOptions> options) : IVideoIdSource
 {
     internal const int DefaultLimit = 500;
 
     // 무한 페이징 방지용 안전장치. 넘으면 목록을 자르지 않고 실패한다.
     internal const int MaxPages = 1000;
 
-    private readonly HttpClient _httpClient;
-    private readonly CargoQuery _query;
-
-    public CargoVideoIdSource(HttpClient httpClient, IOptions<VideoSourceOptions> options)
-    {
-        _httpClient = httpClient;
-        _query = CargoQuery.Parse(options.Value.Url);
-    }
+    private readonly CargoQuery _query = CargoQuery.Parse(options.Value.Url);
 
     // 설정 검증용. 문제가 없으면 null, 있으면 사유를 반환한다.
     public static string? ValidateUrl(string url)
@@ -47,7 +40,7 @@ public class CargoVideoIdSource : IVideoIdSource
             if (pages >= MaxPages)
                 throw new InvalidOperationException($"Cargo 페이징이 {MaxPages}페이지를 넘었습니다 (offset {offset}). 목록을 자르지 않고 중단합니다.");
 
-            using var response = await _httpClient.GetAsync(_query.BuildPageUrl(offset), ct);
+            using var response = await httpClient.GetAsync(_query.BuildPageUrl(offset), ct);
             response.EnsureSuccessStatusCode();
 
             var page = ParseCargoResponse(await response.Content.ReadAsStringAsync(ct), _query.ResultKey);

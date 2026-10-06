@@ -13,6 +13,7 @@ public class CollectionService(
     CollectionFetcher fetcher,
     CollectionApplier applier,
     IOptions<CollectionOptions> options,
+    TimeProvider time,
     ILogger<CollectionService> logger)
 {
     private const int SqliteConstraintUnique = 2067;
@@ -27,7 +28,7 @@ public class CollectionService(
         if (trigger is not (CollectionRunTrigger.Scheduled or CollectionRunTrigger.Manual))
             throw new ArgumentOutOfRangeException(nameof(trigger), trigger, "수집은 Scheduled 또는 Manual로만 시작할 수 있습니다.");
 
-        var today = KstDate.Today;
+        var today = time.KstToday;
 
         if (trigger == CollectionRunTrigger.Scheduled && await db.CollectionRuns.AnyAsync(
                 r => r.SnapshotDate == today && r.Status == CollectionRunStatus.Succeeded, ct))
@@ -78,7 +79,7 @@ public class CollectionService(
             SnapshotDate = today,
             Trigger = trigger,
             Status = CollectionRunStatus.Running,
-            StartedAt = DateTime.UtcNow
+            StartedAt = time.UtcNow
         };
         db.CollectionRuns.Add(run);
 
@@ -106,7 +107,7 @@ public class CollectionService(
     private async Task MarkAbortedAsync(CollectionRun run, CollectionSnapshot snapshot, string reason, CancellationToken ct)
     {
         run.Status = CollectionRunStatus.Aborted;
-        run.FinishedAt = DateTime.UtcNow;
+        run.FinishedAt = time.UtcNow;
         run.Error = reason;
         run.SourceCount = snapshot.SourceIds.Count;
         run.VideoCount = snapshot.Videos.Count;
@@ -128,7 +129,7 @@ public class CollectionService(
                 return;
 
             run.Status = CollectionRunStatus.Failed;
-            run.FinishedAt = DateTime.UtcNow;
+            run.FinishedAt = time.UtcNow;
             run.Error = ex is OperationCanceledException ? "취소됨" : $"{ex.GetType().Name}: {ex.Message}";
             await db.SaveChangesAsync(CancellationToken.None);
         }

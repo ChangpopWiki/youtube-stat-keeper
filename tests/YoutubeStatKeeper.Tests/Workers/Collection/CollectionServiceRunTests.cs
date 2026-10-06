@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using YoutubeStatKeeper.Core.Data;
 using YoutubeStatKeeper.Core.Models;
@@ -23,14 +24,17 @@ public class CollectionServiceRunTests : IDisposable
     private CollectionService CreateService(IVideoIdSource source, IYouTubeClient youTube)
         => CreateService(source, youTube, new CollectionOptions());
 
-    private CollectionService CreateService(IVideoIdSource source, IYouTubeClient youTube, CollectionOptions collectionOptions)
+    private CollectionService CreateService(
+        IVideoIdSource source, IYouTubeClient youTube, CollectionOptions collectionOptions, TimeProvider? time = null)
     {
+        time ??= TimeProvider.System;
         var db = CreateDb();
         return new CollectionService(
             db,
-            new CollectionFetcher(source, youTube, new RetryPolicy(NullLogger<RetryPolicy>.Instance), NullLogger<CollectionFetcher>.Instance),
-            new CollectionApplier(db, new VideoUpserter(db), new ChannelUpserter(db), NullLogger<CollectionApplier>.Instance),
+            new CollectionFetcher(source, youTube, new RetryPolicy(time, NullLogger<RetryPolicy>.Instance), NullLogger<CollectionFetcher>.Instance),
+            new CollectionApplier(db, new VideoWriter(db, time), new ChannelWriter(db, time), time, NullLogger<CollectionApplier>.Instance),
             Options.Create(collectionOptions),
+            time,
             NullLogger<CollectionService>.Instance);
     }
 
@@ -59,27 +63,44 @@ public class CollectionServiceRunTests : IDisposable
 
     private static VideoDto Video(string id, string channelId) => new(
         VideoId: id,
-        Title: $"Title {id}",
-        ChannelId: channelId,
-        ChannelTitle: "Chan",
-        PublishedAt: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-        DurationSeconds: 100,
-        Tags: null,
-        Description: null,
-        CategoryId: null,
+        Metadata: new VideoMetadata(
+            Title: $"Title {id}",
+            ChannelId: channelId,
+            ChannelTitle: "Chan",
+            PublishedAt: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            DurationSeconds: 100,
+            Tags: null,
+            Description: null,
+            CategoryId: null),
         ViewCount: 1,
         LikeCount: 2,
         CommentCount: 3);
 
     private static ChannelDto Channel(string id) => new(
         ChannelId: id,
-        Title: $"Title {id}",
-        Description: null,
-        CustomUrl: null,
-        PublishedAt: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        Metadata: new ChannelMetadata(
+            Title: $"Title {id}",
+            Description: null,
+            CustomUrl: null,
+            PublishedAt: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
         SubscriberCount: 10,
         ViewCount: 20,
         VideoCount: 1);
+
+    [Test]
+    [Arguments("2026-10-05T14:59:59Z", "2026-10-05")]
+    [Arguments("2026-10-05T15:00:00Z", "2026-10-06")]
+    public async Task RunAsync_SnapshotDate_FollowsKstMidnight(string nowUtc, string expectedDate)
+    {
+        await MigrateAsync();
+        var time = new FakeTimeProvider(DateTimeOffset.Parse(nowUtc));
+
+        var run = await CreateService(SourceOf("vid00000001"), CreateYouTube(), new CollectionOptions(), time)
+            .RunAsync(CollectionRunTrigger.Manual);
+
+        await Assert.That(run!.SnapshotDate).IsEqualTo(DateOnly.Parse(expectedDate));
+        await Assert.That(run.StartedAt).IsEqualTo(time.GetUtcNow().UtcDateTime);
+    }
 
     [Test]
     public async Task RunAsync_Success_RecordsSingleSucceededRunWithCounts()
@@ -156,7 +177,7 @@ public class CollectionServiceRunTests : IDisposable
         var runs = await db.CollectionRuns.OrderBy(r => r.Id).ToListAsync();
         await Assert.That(runs.Count).IsEqualTo(2);
 
-        var stats = await db.VideoStatsDailies.Where(s => s.SnapshotDate == KstDate.Today).ToListAsync();
+        var stats = await db.VideoStatsDailies.Where(s => s.SnapshotDate == runs[1].SnapshotDate).ToListAsync();
         await Assert.That(stats.Count).IsEqualTo(1);
         await Assert.That(stats[0].VideoId).IsEqualTo("vid00000001");
         await Assert.That(stats[0].RunId).IsEqualTo(runs[1].Id);
@@ -198,7 +219,7 @@ public class CollectionServiceRunTests : IDisposable
         {
             seed.CollectionRuns.Add(new CollectionRun
             {
-                SnapshotDate = KstDate.Today,
+                SnapshotDate = KstDate.DateOf(DateTime.UtcNow),
                 Trigger = CollectionRunTrigger.Scheduled,
                 Status = CollectionRunStatus.Running,
                 StartedAt = DateTime.UtcNow,

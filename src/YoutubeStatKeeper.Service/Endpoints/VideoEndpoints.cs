@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using YoutubeStatKeeper.Core.Data;
 
@@ -15,13 +16,13 @@ public static class VideoEndpoints
         group.MapGet("/{videoId}/status-history", GetVideoStatusHistory);
     }
 
-    private static async Task<IResult> GetVideo(string videoId, AppDbContext db, CancellationToken ct)
+    private static async Task<Results<Ok<VideoResponse>, NotFound>> GetVideo(string videoId, AppDbContext db, CancellationToken ct)
     {
         var video = await db.Videos.AsNoTracking().FirstOrDefaultAsync(v => v.VideoId == videoId, ct);
-        return video is null ? Results.NotFound() : Results.Ok(VideoResponse.From(video));
+        return video is null ? TypedResults.NotFound() : TypedResults.Ok(VideoResponse.From(video));
     }
 
-    private static async Task<IResult> GetVideoHistory(
+    private static async Task<Ok<List<VideoStatsResponse>>> GetVideoHistory(
         string videoId,
         DateOnly? from,
         DateOnly? to,
@@ -36,10 +37,10 @@ public static class VideoEndpoints
             query = query.Where(v => v.SnapshotDate <= to.Value);
 
         var history = await query.OrderBy(v => v.SnapshotDate).ToListAsync(ct);
-        return Results.Ok(history.Select(VideoStatsResponse.From));
+        return TypedResults.Ok(history.Select(VideoStatsResponse.From).ToList());
     }
 
-    private static async Task<IResult> GetVideoMetadataHistory(
+    private static async Task<Ok<List<VideoMetadataResponse>>> GetVideoMetadataHistory(
         string videoId,
         AppDbContext db,
         CancellationToken ct)
@@ -51,10 +52,10 @@ public static class VideoEndpoints
             .ThenByDescending(v => v.Id)
             .ToListAsync(ct);
 
-        return Results.Ok(history.Select(VideoMetadataResponse.From));
+        return TypedResults.Ok(history.Select(VideoMetadataResponse.From).ToList());
     }
 
-    private static async Task<IResult> GetVideoStatusHistory(
+    private static async Task<Ok<List<StatusHistoryResponse>>> GetVideoStatusHistory(
         string videoId,
         AppDbContext db,
         CancellationToken ct)
@@ -66,6 +67,6 @@ public static class VideoEndpoints
             .ThenByDescending(v => v.Id)
             .ToListAsync(ct);
 
-        return Results.Ok(history.Select(StatusHistoryResponse.From));
+        return TypedResults.Ok(history.Select(StatusHistoryResponse.From).ToList());
     }
 }

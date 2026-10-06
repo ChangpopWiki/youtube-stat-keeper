@@ -20,7 +20,7 @@ public class DateTimeKindTests : IDisposable
             db.Videos.Add(new Video
             {
                 VideoId = "v1",
-                PublishedAt = new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+                Metadata = new VideoMetadata("Title", "c1", "Ch", new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc), 0),
                 UpdatedAt = new DateTime(2026, 10, 5, 0, 0, 0, DateTimeKind.Utc),
             });
             await db.SaveChangesAsync();
@@ -30,9 +30,9 @@ public class DateTimeKindTests : IDisposable
         {
             var v = await db.Videos.AsNoTracking().SingleAsync();
             await Assert.That(v.UpdatedAt.Kind).IsEqualTo(DateTimeKind.Utc);
-            await Assert.That(v.PublishedAt!.Value.Kind).IsEqualTo(DateTimeKind.Utc);
-            await Assert.That(v.PublishedAt).IsEqualTo(new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc));
-            await Assert.That(v.ScheduledStartAt).IsNull();
+            await Assert.That(v.Metadata.PublishedAt!.Value.Kind).IsEqualTo(DateTimeKind.Utc);
+            await Assert.That(v.Metadata.PublishedAt).IsEqualTo(new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+            await Assert.That(v.Metadata.ScheduledStartAt).IsNull();
         }
     }
 

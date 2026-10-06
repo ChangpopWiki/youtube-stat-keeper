@@ -1,13 +1,11 @@
+using YoutubeStatKeeper.Core.Models;
+
 namespace YoutubeStatKeeper.Core.YouTube;
 
 public record ChannelDto(
     string ChannelId,
-    string Title,
-    string? Description,
-    string? CustomUrl,
-    DateTime? PublishedAt,
+    ChannelMetadata Metadata,
     long? SubscriberCount,
     long? ViewCount,
     long? VideoCount,
-    bool? HiddenSubscriberCount = null
-);
+    bool? HiddenSubscriberCount = null);

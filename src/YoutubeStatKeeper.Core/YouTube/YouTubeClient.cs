@@ -3,6 +3,7 @@ using Google.Apis.Services;
 using Google.Apis.YouTube.v3;
 using Google.Apis.YouTube.v3.Data;
 using Microsoft.Extensions.Options;
+using YoutubeStatKeeper.Core.Models;
 
 namespace YoutubeStatKeeper.Core.YouTube;
 
@@ -35,26 +36,27 @@ public class YouTubeClient : IYouTubeClient, IDisposable
 
         return response.Items.Select(v => new VideoDto(
             VideoId: v.Id,
-            Title: v.Snippet?.Title ?? string.Empty,
-            ChannelId: v.Snippet?.ChannelId ?? string.Empty,
-            ChannelTitle: v.Snippet?.ChannelTitle ?? string.Empty,
-            PublishedAt: SafeGetPublishedAt(v.Snippet),
-            DurationSeconds: ParseDuration(v.ContentDetails?.Duration),
-            Tags: v.Snippet?.Tags is not null ? string.Join(",", v.Snippet.Tags) : null,
-            Description: v.Snippet?.Description,
-            CategoryId: v.Snippet?.CategoryId,
+            Metadata: new VideoMetadata(
+                Title: v.Snippet?.Title ?? string.Empty,
+                ChannelId: v.Snippet?.ChannelId ?? string.Empty,
+                ChannelTitle: v.Snippet?.ChannelTitle ?? string.Empty,
+                PublishedAt: SafeGetPublishedAt(v.Snippet),
+                DurationSeconds: ParseDuration(v.ContentDetails?.Duration),
+                Tags: v.Snippet?.Tags is not null ? string.Join(",", v.Snippet.Tags) : null,
+                Description: v.Snippet?.Description,
+                CategoryId: v.Snippet?.CategoryId,
+                PrivacyStatus: v.Status?.PrivacyStatus,
+                Embeddable: v.Status?.Embeddable,
+                MadeForKids: v.Status?.MadeForKids,
+                RegionAllowed: JoinRegions(v.ContentDetails?.RegionRestriction?.Allowed),
+                RegionBlocked: JoinRegions(v.ContentDetails?.RegionRestriction?.Blocked),
+                IsAgeRestricted: v.ContentDetails is null ? null : v.ContentDetails.ContentRating?.YtRating == "ytAgeRestricted",
+                ScheduledStartAt: SafeGetUtc(() => v.LiveStreamingDetails?.ScheduledStartTimeDateTimeOffset),
+                ActualStartAt: SafeGetUtc(() => v.LiveStreamingDetails?.ActualStartTimeDateTimeOffset),
+                ActualEndAt: SafeGetUtc(() => v.LiveStreamingDetails?.ActualEndTimeDateTimeOffset)),
             ViewCount: (long?)v.Statistics?.ViewCount,
             LikeCount: (long?)v.Statistics?.LikeCount,
-            CommentCount: (long?)v.Statistics?.CommentCount,
-            PrivacyStatus: v.Status?.PrivacyStatus,
-            Embeddable: v.Status?.Embeddable,
-            MadeForKids: v.Status?.MadeForKids,
-            RegionAllowed: JoinRegions(v.ContentDetails?.RegionRestriction?.Allowed),
-            RegionBlocked: JoinRegions(v.ContentDetails?.RegionRestriction?.Blocked),
-            IsAgeRestricted: v.ContentDetails is null ? null : v.ContentDetails.ContentRating?.YtRating == "ytAgeRestricted",
-            ScheduledStartAt: SafeGetUtc(() => v.LiveStreamingDetails?.ScheduledStartTimeDateTimeOffset),
-            ActualStartAt: SafeGetUtc(() => v.LiveStreamingDetails?.ActualStartTimeDateTimeOffset),
-            ActualEndAt: SafeGetUtc(() => v.LiveStreamingDetails?.ActualEndTimeDateTimeOffset)
+            CommentCount: (long?)v.Statistics?.CommentCount
         )).ToList();
     }
 
@@ -70,10 +72,11 @@ public class YouTubeClient : IYouTubeClient, IDisposable
 
         return response.Items.Select(c => new ChannelDto(
             ChannelId: c.Id,
-            Title: c.Snippet?.Title ?? string.Empty,
-            Description: c.Snippet?.Description,
-            CustomUrl: c.Snippet?.CustomUrl,
-            PublishedAt: SafeGetPublishedAt(c.Snippet),
+            Metadata: new ChannelMetadata(
+                Title: c.Snippet?.Title ?? string.Empty,
+                Description: c.Snippet?.Description,
+                CustomUrl: c.Snippet?.CustomUrl,
+                PublishedAt: SafeGetPublishedAt(c.Snippet)),
             SubscriberCount: (long?)c.Statistics?.SubscriberCount,
             ViewCount: (long?)c.Statistics?.ViewCount,
             VideoCount: (long?)c.Statistics?.VideoCount,

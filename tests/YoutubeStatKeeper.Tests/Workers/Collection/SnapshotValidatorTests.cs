@@ -16,14 +16,15 @@ public class SnapshotValidatorTests
 
     private static VideoDto Video(string id) => new(
         VideoId: id,
-        Title: $"Title {id}",
-        ChannelId: "ch1",
-        ChannelTitle: "Chan",
-        PublishedAt: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-        DurationSeconds: 100,
-        Tags: null,
-        Description: null,
-        CategoryId: null,
+        Metadata: new VideoMetadata(
+            Title: $"Title {id}",
+            ChannelId: "ch1",
+            ChannelTitle: "Chan",
+            PublishedAt: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            DurationSeconds: 100,
+            Tags: null,
+            Description: null,
+            CategoryId: null),
         ViewCount: 1,
         LikeCount: 2,
         CommentCount: 3);
@@ -31,7 +32,10 @@ public class SnapshotValidatorTests
     private static CollectionRun Previous(int? sourceCount, int videoCount) => new()
     {
         Id = 7,
+        SnapshotDate = new DateOnly(2026, 10, 5),
+        Trigger = CollectionRunTrigger.Scheduled,
         Status = CollectionRunStatus.Succeeded,
+        StartedAt = new DateTime(2026, 10, 5, 0, 0, 0, DateTimeKind.Utc),
         SourceCount = sourceCount,
         VideoCount = videoCount,
     };

@@ -11,6 +11,7 @@ namespace YoutubeStatKeeper.Service.Workers;
 public class CollectionBackgroundService(
     IServiceScopeFactory scopeFactory,
     IOptions<CollectionOptions> options,
+    TimeProvider time,
     ILogger<CollectionBackgroundService> logger)
     : BackgroundService
 {
@@ -26,11 +27,11 @@ public class CollectionBackgroundService(
                 var decision = await DecideAsync(stoppingToken);
                 if (decision.WaitUntilUtc is { } waitUntilUtc)
                 {
-                    var delay = waitUntilUtc - DateTime.UtcNow;
+                    var delay = waitUntilUtc - time.UtcNow;
                     logger.LogInformation("다음 수집 확인: {WaitUntilUtc:yyyy-MM-dd HH:mm:ss} UTC ({Reason}), 남은 시간 {Delay}",
                         waitUntilUtc, decision.Reason, delay);
                     if (delay > TimeSpan.Zero)
-                        await Task.Delay(delay, stoppingToken);
+                        await Task.Delay(delay, time, stoppingToken);
                     continue;
                 }
 
@@ -46,7 +47,7 @@ public class CollectionBackgroundService(
                 logger.LogInformation("다른 수집이 실행 중이라 {Delay} 후 다시 판단합니다", CollectionSchedule.RunningRecheckDelay);
                 try
                 {
-                    await Task.Delay(CollectionSchedule.RunningRecheckDelay, stoppingToken);
+                    await Task.Delay(CollectionSchedule.RunningRecheckDelay, time, stoppingToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -58,7 +59,7 @@ public class CollectionBackgroundService(
                 logger.LogError(ex, "스케줄러에서 예상하지 못한 오류가 발생했습니다. {Delay} 후 다시 판단합니다.", UnexpectedErrorDelay);
                 try
                 {
-                    await Task.Delay(UnexpectedErrorDelay, stoppingToken);
+                    await Task.Delay(UnexpectedErrorDelay, time, stoppingToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -70,8 +71,8 @@ public class CollectionBackgroundService(
 
     private async Task<ScheduleDecision> DecideAsync(CancellationToken ct)
     {
-        var nowUtc = DateTime.UtcNow;
-        var todayKst = DateOnly.FromDateTime(KstDate.UtcToKst(nowUtc));
+        var nowUtc = time.UtcNow;
+        var todayKst = KstDate.DateOf(nowUtc);
 
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

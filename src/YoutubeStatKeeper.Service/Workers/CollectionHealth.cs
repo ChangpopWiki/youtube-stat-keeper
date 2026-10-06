@@ -10,10 +10,10 @@ public static class CollectionHealth
     public static HealthEvaluation Evaluate(DateTime nowUtc, CollectionOptions options, CollectionRun? lastSucceeded)
     {
         // 가장 최근에 지난 예정 시각과 그 KST 날짜
-        var todayKst = DateOnly.FromDateTime(KstDate.UtcToKst(nowUtc));
+        var todayKst = KstDate.DateOf(nowUtc);
         var scheduledTodayUtc = KstDate.KstToUtc(todayKst.ToDateTime(options.TimeKst));
         var dueUtc = nowUtc >= scheduledTodayUtc ? scheduledTodayUtc : scheduledTodayUtc.AddDays(-1);
-        var dueDate = DateOnly.FromDateTime(KstDate.UtcToKst(dueUtc));
+        var dueDate = KstDate.DateOf(dueUtc);
 
         if (lastSucceeded is null)
             return new HealthEvaluation(false, "성공한 수집이 없습니다", dueDate);

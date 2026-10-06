@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using YoutubeStatKeeper.Core.Data;
 
@@ -15,13 +16,13 @@ public static class ChannelEndpoints
         group.MapGet("/{channelId}/status-history", GetChannelStatusHistory);
     }
 
-    private static async Task<IResult> GetChannel(string channelId, AppDbContext db, CancellationToken ct)
+    private static async Task<Results<Ok<ChannelResponse>, NotFound>> GetChannel(string channelId, AppDbContext db, CancellationToken ct)
     {
         var channel = await db.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.ChannelId == channelId, ct);
-        return channel is null ? Results.NotFound() : Results.Ok(ChannelResponse.From(channel));
+        return channel is null ? TypedResults.NotFound() : TypedResults.Ok(ChannelResponse.From(channel));
     }
 
-    private static async Task<IResult> GetChannelHistory(
+    private static async Task<Ok<List<ChannelStatsResponse>>> GetChannelHistory(
         string channelId,
         DateOnly? from,
         DateOnly? to,
@@ -36,10 +37,10 @@ public static class ChannelEndpoints
             query = query.Where(c => c.SnapshotDate <= to.Value);
 
         var history = await query.OrderBy(c => c.SnapshotDate).ToListAsync(ct);
-        return Results.Ok(history.Select(ChannelStatsResponse.From));
+        return TypedResults.Ok(history.Select(ChannelStatsResponse.From).ToList());
     }
 
-    private static async Task<IResult> GetChannelMetadataHistory(
+    private static async Task<Ok<List<ChannelMetadataResponse>>> GetChannelMetadataHistory(
         string channelId,
         AppDbContext db,
         CancellationToken ct)
@@ -51,10 +52,10 @@ public static class ChannelEndpoints
             .ThenByDescending(c => c.Id)
             .ToListAsync(ct);
 
-        return Results.Ok(history.Select(ChannelMetadataResponse.From));
+        return TypedResults.Ok(history.Select(ChannelMetadataResponse.From).ToList());
     }
 
-    private static async Task<IResult> GetChannelStatusHistory(
+    private static async Task<Ok<List<StatusHistoryResponse>>> GetChannelStatusHistory(
         string channelId,
         AppDbContext db,
         CancellationToken ct)
@@ -66,6 +67,6 @@ public static class ChannelEndpoints
             .ThenByDescending(c => c.Id)
             .ToListAsync(ct);
 
-        return Results.Ok(history.Select(StatusHistoryResponse.From));
+        return TypedResults.Ok(history.Select(StatusHistoryResponse.From).ToList());
     }
 }

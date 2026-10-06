@@ -11,7 +11,13 @@ public class CollectionHealthTests
     private static DateTime Utc(int y, int m, int d, int h = 0, int mi = 0, int s = 0) =>
         new(y, m, d, h, mi, s, DateTimeKind.Utc);
 
-    private static CollectionRun Run(int y, int m, int d) => new() { SnapshotDate = new DateOnly(y, m, d), Status = CollectionRunStatus.Succeeded };
+    private static CollectionRun Run(int y, int m, int d) => new()
+    {
+        SnapshotDate = new DateOnly(y, m, d),
+        Trigger = CollectionRunTrigger.Scheduled,
+        Status = CollectionRunStatus.Succeeded,
+        StartedAt = Utc(y, m, d),
+    };
 
     [Test]
     public async Task NoRun_Unhealthy_WithExpectedDate()

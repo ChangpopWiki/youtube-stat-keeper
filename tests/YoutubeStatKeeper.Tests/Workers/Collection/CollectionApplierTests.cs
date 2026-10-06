@@ -19,15 +19,16 @@ public class CollectionApplierTests : IDisposable
 
     private static CollectionApplier CreateApplier(AppDbContext db) => new(
         db,
-        new VideoUpserter(db),
-        new ChannelUpserter(db),
+        new VideoWriter(db, TimeProvider.System),
+        new ChannelWriter(db, TimeProvider.System),
+        TimeProvider.System,
         NullLogger<CollectionApplier>.Instance);
 
     private static async Task<CollectionRun> SeedRunningAsync(AppDbContext db)
     {
         var run = new CollectionRun
         {
-            SnapshotDate = KstDate.Today,
+            SnapshotDate = KstDate.DateOf(DateTime.UtcNow),
             Trigger = CollectionRunTrigger.Manual,
             Status = CollectionRunStatus.Running,
             StartedAt = DateTime.UtcNow,
@@ -39,24 +40,26 @@ public class CollectionApplierTests : IDisposable
 
     private static VideoDto Video(string id, string channelId) => new(
         VideoId: id,
-        Title: $"Title {id}",
-        ChannelId: channelId,
-        ChannelTitle: "Chan",
-        PublishedAt: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
-        DurationSeconds: 100,
-        Tags: null,
-        Description: null,
-        CategoryId: null,
+        Metadata: new VideoMetadata(
+            Title: $"Title {id}",
+            ChannelId: channelId,
+            ChannelTitle: "Chan",
+            PublishedAt: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            DurationSeconds: 100,
+            Tags: null,
+            Description: null,
+            CategoryId: null),
         ViewCount: 1,
         LikeCount: 2,
         CommentCount: 3);
 
     private static ChannelDto Channel(string id) => new(
         ChannelId: id,
-        Title: $"Title {id}",
-        Description: null,
-        CustomUrl: null,
-        PublishedAt: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+        Metadata: new ChannelMetadata(
+            Title: $"Title {id}",
+            Description: null,
+            CustomUrl: null,
+            PublishedAt: new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
         SubscriberCount: 10,
         ViewCount: 20,
         VideoCount: 1);
@@ -99,7 +102,7 @@ public class CollectionApplierTests : IDisposable
         db.Channels.Add(new Channel
         {
             ChannelId = "ch1",
-            Title = "Chan",
+            Metadata = new ChannelMetadata("Chan", null, null, null),
             Status = CollectionStatus.Available,
             UpdatedAt = DateTime.UtcNow,
         });

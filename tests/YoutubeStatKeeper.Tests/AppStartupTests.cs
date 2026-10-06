@@ -46,13 +46,36 @@ public class AppStartupTests : IDisposable
     }
 
     [Test]
+    public async Task ResolveConnectionString_RelativeOrMissing_ResolvesAgainstContentRoot()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "app");
+
+        var relative = AppStartup.ResolveConnectionString("Data Source=data/x.db", root);
+        var missing = AppStartup.ResolveConnectionString(null, root);
+
+        await Assert.That(new SqliteConnectionStringBuilder(relative).DataSource).IsEqualTo(Path.Combine(root, "data", "x.db"));
+        await Assert.That(new SqliteConnectionStringBuilder(missing).DataSource)
+            .IsEqualTo(Path.Combine(root, "data", "youtube-stat-keeper.db"));
+    }
+
+    [Test]
+    [Arguments("/var/lib/app/x.db")]
+    [Arguments(":memory:")]
+    public async Task ResolveConnectionString_AbsoluteOrMemory_Unchanged(string dataSource)
+    {
+        var resolved = AppStartup.ResolveConnectionString($"Data Source={dataSource}", "/somewhere");
+
+        await Assert.That(new SqliteConnectionStringBuilder(resolved).DataSource).IsEqualTo(dataSource);
+    }
+
+    [Test]
     public async Task InitializeDatabaseAsync_CreatesMissingDirectoryAndDatabase()
     {
         var dbPath = Path.Combine(_dir, "nested", "test.db");
         var connectionString = $"Data Source={dbPath}";
 
         await using var db = CreateDb(connectionString);
-        await AppStartup.InitializeDatabaseAsync(connectionString, db, NullLogger.Instance);
+        await AppStartup.InitializeDatabaseAsync(connectionString, db, TimeProvider.System, NullLogger.Instance);
 
         await Assert.That(Directory.Exists(Path.GetDirectoryName(dbPath)!)).IsTrue();
         await Assert.That(File.Exists(dbPath)).IsTrue();
@@ -68,7 +91,7 @@ public class AppStartupTests : IDisposable
         await connection.OpenAsync();
         await using var db = new AppDbContext(
             new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options);
-        await AppStartup.InitializeDatabaseAsync(connectionString, db, NullLogger.Instance);
+        await AppStartup.InitializeDatabaseAsync(connectionString, db, TimeProvider.System, NullLogger.Instance);
     }
 
     [Test]
@@ -78,7 +101,7 @@ public class AppStartupTests : IDisposable
         var connectionString = $"Data Source={dbPath}";
 
         await using var db = CreateDb(connectionString);
-        await AppStartup.InitializeDatabaseAsync(connectionString, db, NullLogger.Instance);
+        await AppStartup.InitializeDatabaseAsync(connectionString, db, TimeProvider.System, NullLogger.Instance);
 
         var tables = await TableNamesAsync(db);
         await Assert.That(tables).Contains("__EFMigrationsHistory");
@@ -93,7 +116,7 @@ public class AppStartupTests : IDisposable
 
         await using (var db = CreateDb(connectionString))
         {
-            await AppStartup.InitializeDatabaseAsync(connectionString, db, NullLogger.Instance);
+            await AppStartup.InitializeDatabaseAsync(connectionString, db, TimeProvider.System, NullLogger.Instance);
             db.CollectionRuns.Add(new CollectionRun
             {
                 SnapshotDate = DateOnly.FromDateTime(DateTime.UtcNow),
@@ -106,7 +129,7 @@ public class AppStartupTests : IDisposable
 
         await using (var db = CreateDb(connectionString))
         {
-            await AppStartup.InitializeDatabaseAsync(connectionString, db, NullLogger.Instance);
+            await AppStartup.InitializeDatabaseAsync(connectionString, db, TimeProvider.System, NullLogger.Instance);
 
             var run = await db.CollectionRuns.SingleAsync();
             await Assert.That(run.Status).IsEqualTo(CollectionRunStatus.Failed);

@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using YoutubeStatKeeper.Core.Data;
 using YoutubeStatKeeper.Core.Models;
+using YoutubeStatKeeper.Service.Workers;
+using YoutubeStatKeeper.Service.Workers.Collection;
 
 namespace YoutubeStatKeeper.Service;
 
@@ -17,19 +19,50 @@ public static class AppStartup
 
     public static bool IsAllowShrinkRequested(string[] args) => args.Contains(AllowShrinkArg);
 
-    public static async Task InitializeDatabaseAsync(string connectionString, AppDbContext db, ILogger logger)
+    private const string DefaultConnectionString = "Data Source=data/youtube-stat-keeper.db";
+
+    // 상대 경로 DataSource는 cwd 기준이 아니라 ContentRoot 기준으로 푼다.
+    // dotnet watch는 cwd를 프로젝트 디렉터리로 바꾸므로, 그대로 두면 실행 방식에 따라
+    // DB 파일이 다른 곳(src/.../data/ 등)에 생긴다. 절대 경로와 :memory:는 그대로 둔다.
+    public static string ResolveConnectionString(string? configured, string contentRootPath)
+    {
+        var builder = new SqliteConnectionStringBuilder(configured ?? DefaultConnectionString);
+        if (!string.IsNullOrWhiteSpace(builder.DataSource)
+            && builder.DataSource != ":memory:"
+            && !Path.IsPathRooted(builder.DataSource))
+            builder.DataSource = Path.GetFullPath(Path.Combine(contentRootPath, builder.DataSource));
+        return builder.ToString();
+    }
+
+    public static async Task InitializeDatabaseAsync(string connectionString, AppDbContext db, TimeProvider time, ILogger logger)
     {
         EnsureDatabaseDirectory(connectionString, logger);
 
         await db.Database.MigrateAsync();
         await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
 
-        await FailInterruptedRunsAsync(db, logger);
+        await FailInterruptedRunsAsync(db, time, logger);
+    }
+
+    // 프로세스 종료 코드를 반환한다. 소스 이상으로 중단(Aborted)된 경우도 실패(1)로 본다.
+    public static async Task<int> CollectNowAsync(CollectionService collectionService, bool allowShrink, ILogger logger)
+    {
+        logger.LogInformation("즉시 수집을 실행합니다 ({Arg})", CollectNowArg);
+        try
+        {
+            var run = await collectionService.RunAsync(CollectionRunTrigger.Manual, allowShrink);
+            return run?.Status == CollectionRunStatus.Aborted ? 1 : 0;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "즉시 수집이 실패했습니다");
+            return 1;
+        }
     }
 
     // 프로세스가 비정상 종료되면 Running run이 남아 이후 run 생성을 막는다(동시 실행 방지 인덱스).
     // 기동 시점에는 이 프로세스가 아직 수집을 시작하지 않았으므로, 남은 Running은 모두 중단된 것이다.
-    private static async Task FailInterruptedRunsAsync(AppDbContext db, ILogger logger)
+    private static async Task FailInterruptedRunsAsync(AppDbContext db, TimeProvider time, ILogger logger)
     {
         var interrupted = await db.CollectionRuns
             .Where(r => r.Status == CollectionRunStatus.Running)
@@ -40,7 +73,7 @@ public static class AppStartup
         foreach (var run in interrupted)
         {
             run.Status = CollectionRunStatus.Failed;
-            run.FinishedAt = DateTime.UtcNow;
+            run.FinishedAt = time.UtcNow;
             run.Error = "프로세스 종료로 중단됨";
         }
         await db.SaveChangesAsync();

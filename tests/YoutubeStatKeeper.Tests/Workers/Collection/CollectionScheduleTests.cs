@@ -19,6 +19,7 @@ public class CollectionScheduleTests
         CollectionRunTrigger trigger = CollectionRunTrigger.Scheduled,
         DateTime? finishedAt = null) => new()
     {
+        SnapshotDate = KstDate.DateOf(Scheduled),
         Status = status,
         Trigger = trigger,
         StartedAt = Scheduled,

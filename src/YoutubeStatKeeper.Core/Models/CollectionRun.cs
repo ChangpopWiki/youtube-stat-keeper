@@ -3,10 +3,10 @@ namespace YoutubeStatKeeper.Core.Models;
 public class CollectionRun
 {
     public int Id { get; set; }
-    public DateOnly SnapshotDate { get; set; }
-    public CollectionRunTrigger Trigger { get; set; }
-    public CollectionRunStatus Status { get; set; }
-    public DateTime StartedAt { get; set; }
+    public required DateOnly SnapshotDate { get; set; }
+    public required CollectionRunTrigger Trigger { get; set; }
+    public required CollectionRunStatus Status { get; set; }
+    public required DateTime StartedAt { get; set; }
     public DateTime? FinishedAt { get; set; }
     public string? Error { get; set; }
 
