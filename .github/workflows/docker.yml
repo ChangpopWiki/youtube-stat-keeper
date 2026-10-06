@@ -1,0 +1,93 @@
+name: 테스트, 빌드 및 GHCR로 푸시
+
+on:
+  workflow_dispatch:
+    inputs:
+      push_to_registry:
+        description: 'GHCR에 푸시하기'
+        type: boolean
+        default: false
+  push:
+    branches: [ "main" ]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'Dockerfile'
+      - 'global.json'
+      - 'Directory.Build.props'
+      - 'Directory.Packages.props'
+      - '.github/workflows/docker.yml'
+
+env:
+  PUSH_TO_REGISTRY: ${{ github.event_name == 'push' || inputs.push_to_registry }}
+
+permissions:
+  contents: read
+  packages: write
+
+# 연달아 push되면 이전 실행을 취소해 latest가 오래된 빌드로 덮이지 않게 한다.
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet test --solution youtube-stat-keeper.slnx
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Dockerfile이 빌드 호스트에서 크로스 컴파일하므로 QEMU는 필요 없다.
+      - uses: docker/setup-buildx-action@v4
+
+      - if: env.PUSH_TO_REGISTRY == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Determine version
+        id: version
+        run: echo "value=$(date --utc '+%y.%-m')-r${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        env:
+          # 멀티아치 이미지는 GHCR이 index의 annotation을 읽는다.
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/youtube-stat-keeper
+          # 버전 태그가 GHCR에서 먼저 보이도록 priority를 낮췄기 때문에 version 출력이 latest가 된다.
+          # 레이블·annotation의 version은 직접 지정한다.
+          labels: |
+            org.opencontainers.image.version=${{ steps.version.outputs.value }}
+            org.opencontainers.image.vendor=${{ github.repository_owner }}
+          annotations: |
+            org.opencontainers.image.version=${{ steps.version.outputs.value }}
+            org.opencontainers.image.vendor=${{ github.repository_owner }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=${{ steps.version.outputs.value }},priority=10
+            type=sha
+
+      - name: Build and push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.PUSH_TO_REGISTRY == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

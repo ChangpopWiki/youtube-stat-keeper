@@ -1,6 +1,7 @@
 services:
   youtube-stat-keeper:
-    build: .
+    # CI(.github/workflows/docker.yml)가 GHCR에 올린 이미지. 로컬 빌드는 compose.dev.yaml이 담당한다.
+    image: ghcr.io/changpopwiki/youtube-stat-keeper:${IMAGE_TAG:-latest}
     environment:
       - YouTube__ApiKey=${YOUTUBE_API_KEY}
       - VideoSource__Type=${VIDEO_SOURCE_TYPE}

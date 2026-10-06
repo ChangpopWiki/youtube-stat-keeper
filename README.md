@@ -1,6 +1,12 @@
 # YoutubeStatKeeper
 
-추적 대상 유튜브 영상/채널의 메타데이터와 통계를 매일 수집하여 시계열로 저장하고, REST API로 노출하는 서비스.
+창팝위키에 등재된 창팝 영상의 유튜브 통계를 매일 기록하고, 그 기록을 다시 창팝위키에 제공하는 서비스.
+
+유튜브는 지나간 날짜의 조회수를 알려주지 않습니다. 그날 기록하지 않은 통계는 다시 얻을 수 없으므로, 이 서비스가 매일 한 번씩 남겨 둡니다.
+
+1. 창팝위키의 Cargo 테이블에서 등재된 영상 ID 목록을 읽습니다.
+2. YouTube Data API로 각 영상과 그 영상을 올린 채널의 메타데이터·통계(조회수, 좋아요, 댓글 수 등)를 수집해 날짜별로 저장합니다.
+3. 저장한 현재 상태와 일별 추이를 REST API로 제공해 창팝위키에서 활용할 수 있게 합니다.
 
 ## 기술 스택
 
@@ -90,10 +96,17 @@ dotnet run -- --collect-now --allow-shrink
 
 ## Docker Compose 배포
 
-프로덕션:
+프로덕션은 CI가 GHCR에 올린 이미지를 받아 실행합니다(`compose.yaml`은 `build:` 없이 `image:`만 지정).
 ```bash
+docker compose pull
 docker compose up -d
 ```
+
+`IMAGE_TAG`를 지정하면 해당 버전(`26.10-r3` 형식)으로 고정되고, 비우면 `latest`를 씁니다. GHCR 패키지가 private이면 서버에서 `read:packages` 권한의 PAT로 `docker login ghcr.io`를 먼저 실행합니다.
+
+### CI 이미지 빌드
+
+`.github/workflows/docker.yml`이 main push(소스·빌드 설정 변경 시)마다 테스트 후 amd64·arm64 이미지를 빌드해 `ghcr.io/changpopwiki/youtube-stat-keeper`에 push합니다. 태그는 `latest`, `YY.M-r<실행 번호>`, `sha-<커밋>`입니다. Actions 탭에서 수동 실행(`workflow_dispatch`)하면 기본적으로 빌드만 하고, `GHCR에 푸시하기`를 켜면 push합니다.
 
 ### 멀티아치 빌드
 
