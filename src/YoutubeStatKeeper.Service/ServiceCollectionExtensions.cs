@@ -30,12 +30,12 @@ public static class ServiceCollectionExtensions
             .ValidateOnStart();
 
         services.AddHttpClient<CargoVideoIdSource>();
-        services.AddHttpClient<HttpVideoIdSource>();
+        services.AddHttpClient<TextVideoIdSource>();
         services.AddScoped<IVideoIdSource>(sp =>
             sp.GetRequiredService<IOptions<VideoSourceOptions>>().Value.Type switch
             {
                 VideoSourceType.Cargo => sp.GetRequiredService<CargoVideoIdSource>(),
-                VideoSourceType.Text => sp.GetRequiredService<HttpVideoIdSource>(),
+                VideoSourceType.Text => sp.GetRequiredService<TextVideoIdSource>(),
                 var type => throw new InvalidOperationException($"지원하지 않는 VideoSource:Type입니다: {type}")
             });
         return services;

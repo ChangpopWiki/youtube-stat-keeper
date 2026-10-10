@@ -2,7 +2,7 @@ using YoutubeStatKeeper.Core.VideoSource;
 
 namespace YoutubeStatKeeper.Tests.VideoSource;
 
-public class HttpVideoIdSourceTests
+public class TextVideoIdSourceTests
 {
     [Test]
     [Arguments("a,b\nc\nd, e", new[] { "a", "b", "c", "d", "e" })]
@@ -15,14 +15,14 @@ public class HttpVideoIdSourceTests
     [Arguments(",,,", new string[0])]
     public async Task ParsePlainText_SplitsCorrectly(string input, string[] expected)
     {
-        var result = HttpVideoIdSource.ParsePlainText(input);
+        var result = TextVideoIdSource.ParsePlainText(input);
         await Assert.That(result).IsEquivalentTo(expected);
     }
 
     [Test]
     public async Task ParsePlainText_EmptyString_ReturnsEmpty()
     {
-        var result = HttpVideoIdSource.ParsePlainText(string.Empty);
+        var result = TextVideoIdSource.ParsePlainText(string.Empty);
         await Assert.That(result).IsEmpty();
     }
 }

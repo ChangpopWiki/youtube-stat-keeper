@@ -150,19 +150,20 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 src/
 ├── YoutubeStatKeeper.Core/       # 도메인 로직
 │   ├── Models/                   # EF Core 엔티티
-│   ├── Data/                     # AppDbContext
+│   ├── Data/                     # AppDbContext, EF Core 마이그레이션
 │   ├── YouTube/                  # YouTube API 클라이언트
 │   └── VideoSource/              # Video ID Source
 └── YoutubeStatKeeper.Service/    # ASP.NET Core 앱
     ├── Endpoints/                # Minimal API 엔드포인트
     └── Workers/                  # BackgroundService + 스케줄
-        └── Collection/           # 수집 오케스트레이션 (upserter, 재시도, 요약 로그)
+        └── Collection/           # 수집 파이프라인 (Fetcher → Validator → Applier/Writer, 재시도)
 ```
 
 ## 동작 방식
 
 1. `BackgroundService`가 설정된 시각(KST) 이후, 오늘 성공한 수집이 없으면 수집을 시작 (실패 시 `RetryInterval` 간격으로 하루 `MaxRunsPerDay`회까지 재시도)
 2. **Fetch**: Video ID Source에서 추적 대상 ID 목록을 조회하고 YouTube API로 영상/채널 데이터 수집 (50개 단위 배치)
-3. **Apply**: 수집 결과를 단일 트랜잭션으로 반영 — 정적 필드 변경 시 metadata_history에 스냅샷 append, 통계는 `videos`/`channels` 갱신 + `*_stats_daily`에 일별 기록
-4. 모든 실행은 `collection_runs`에 기록 (동시에 하나만 실행 가능)
-5. 비공개/삭제된 영상은 `status=Unavailable`, 소스에서 빠진 영상은 `status=Untracked` 처리, 기존 데이터 유지
+3. **Validate**: [소스 이상 가드](#소스-이상-가드)에 걸리면 데이터를 건드리지 않고 `Aborted`로 종료
+4. **Apply**: 수집 결과를 단일 트랜잭션으로 반영 — 정적 필드 변경 시 metadata_history에 스냅샷 append, 통계는 `videos`/`channels` 갱신 + `*_stats_daily`에 일별 기록
+5. 모든 실행은 `collection_runs`에 기록 (동시에 하나만 실행 가능)
+6. 비공개/삭제된 영상은 `status=Unavailable`, 소스에서 빠진 영상은 `status=Untracked` 처리, 기존 데이터 유지
