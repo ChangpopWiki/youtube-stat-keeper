@@ -171,7 +171,9 @@ public class CollectionServiceAvailabilityTests : IDisposable
         await Assert.That(await VideoStatusAsync("vid00000001")).IsEqualTo(CollectionStatus.Available);
         await Assert.That(videoHistory.Count).IsEqualTo(1);
         await Assert.That(videoHistory[0].Status).IsEqualTo(CollectionStatus.Available);
-        List<ChannelStatusHistory> channelHistory = await dbContext.ChannelStatusHistories.Where(h => h.ChannelId == "ch1").ToListAsync();
+        List<ChannelStatusHistory> channelHistory = await dbContext.ChannelStatusHistories
+            .Where(h => h.ChannelId == "ch1")
+            .ToListAsync();
         await Assert.That(channelHistory.Count).IsEqualTo(1);
         await Assert.That(channelHistory[0].Status).IsEqualTo(CollectionStatus.Available);
         await Assert.That(await dbContext.VideoStatusHistories.CountAsync(h => h.VideoId == "vid00000001")).IsEqualTo(1);

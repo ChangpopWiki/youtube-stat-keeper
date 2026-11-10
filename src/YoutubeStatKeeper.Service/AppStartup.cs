@@ -55,9 +55,9 @@ public static class AppStartup
     {
         // 상대 경로 파일이면 ContentRoot 기준 절대 경로로 바꿉니다.
         var builder = new SqliteConnectionStringBuilder(configured ?? DefaultConnectionString);
-        bool isRelativeFilePath = !string.IsNullOrWhiteSpace(builder.DataSource)
+        bool isRelativeFilePath = string.IsNullOrWhiteSpace(builder.DataSource) is false
             && builder.DataSource != InMemoryDataSource
-            && !Path.IsPathRooted(builder.DataSource);
+            && Path.IsPathRooted(builder.DataSource) is false;
         if (isRelativeFilePath)
             builder.DataSource = Path.GetFullPath(Path.Combine(contentRootPath, builder.DataSource));
 

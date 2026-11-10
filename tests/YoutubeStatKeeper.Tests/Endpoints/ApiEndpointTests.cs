@@ -21,7 +21,8 @@ public class ApiEndpointTests
     /// <param name="url">요청 URL.</param>
     /// <param name="expected">기대하는 상태 코드.</param>
     /// <returns>응답 JSON의 루트 요소.</returns>
-    private static async Task<JsonElement> GetJsonAsync(HttpClient client, string url, HttpStatusCode expected = HttpStatusCode.OK)
+    private static async Task<JsonElement> GetJsonAsync(
+        HttpClient client, string url, HttpStatusCode expected = HttpStatusCode.OK)
     {
         using HttpResponseMessage response = await client.GetAsync(url);
         await Assert.That(response.StatusCode).IsEqualTo(expected);
@@ -35,13 +36,14 @@ public class ApiEndpointTests
     /// <param name="startedAt">시작한 UTC 시각.</param>
     /// <param name="status">run 상태.</param>
     /// <returns>run.</returns>
-    private static CollectionRun NewRun(DateOnly snapshot, DateTime startedAt, CollectionRunStatus status = CollectionRunStatus.Succeeded) => new()
-    {
-        SnapshotDate = snapshot,
-        Trigger = CollectionRunTrigger.Scheduled,
-        Status = status,
-        StartedAt = startedAt,
-    };
+    private static CollectionRun NewRun(
+        DateOnly snapshot, DateTime startedAt, CollectionRunStatus status = CollectionRunStatus.Succeeded) => new()
+        {
+            SnapshotDate = snapshot,
+            Trigger = CollectionRunTrigger.Scheduled,
+            Status = status,
+            StartedAt = startedAt,
+        };
 
     /// <summary>
     /// 영상 응답이 계약대로 필드를 내보내고 내부 필드는 숨기는지 확인합니다.

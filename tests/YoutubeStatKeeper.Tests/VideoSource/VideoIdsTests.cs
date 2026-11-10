@@ -71,7 +71,8 @@ public class VideoIdsTests
 
         // Assert
         // 처음 등장 순서대로 하나씩만 남아야 합니다.
-        await Assert.That(valid).IsEquivalentTo(new[] { "bbbbbbbbbbb", "aaaaaaaaaaa", "ccccccccccc" }, CollectionOrdering.Matching);
+        await Assert.That(valid)
+            .IsEquivalentTo(new[] { "bbbbbbbbbbb", "aaaaaaaaaaa", "ccccccccccc" }, CollectionOrdering.Matching);
     }
 
     /// <summary>

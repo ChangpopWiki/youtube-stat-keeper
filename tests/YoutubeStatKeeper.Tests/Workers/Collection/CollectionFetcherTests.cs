@@ -33,7 +33,7 @@ public class CollectionFetcherTests
     {
         // Arrange
         // 영상 ID 120개를 준비합니다.
-        var ids = Enumerable.Range(0, 120).Select(i => $"vid{i:D8}").ToList();
+        List<string> ids = Enumerable.Range(0, 120).Select(i => $"vid{i:D8}").ToList();
         IYouTubeClient youTube = YouTubeReturningAll();
 
         // Act
@@ -42,7 +42,7 @@ public class CollectionFetcherTests
 
         // Assert
         // 영상 조회가 50, 50, 20개로 나뉘고 모두 받아야 합니다.
-        var videoCallSizes = youTube.ReceivedCalls()
+        List<int> videoCallSizes = youTube.ReceivedCalls()
             .Where(call => call.GetMethodInfo().Name == nameof(IYouTubeClient.GetVideosAsync))
             .Select(call => call.GetArguments()[0] is IReadOnlyList<string> chunk ? chunk.Count : 0)
             .ToList();
@@ -87,7 +87,7 @@ public class CollectionFetcherTests
     {
         // Arrange
         // 영상 120개(3회)가 채널 60개(2회)를 참조하게 합니다.
-        var ids = Enumerable.Range(0, 120).Select(i => $"vid{i:D8}").ToList();
+        List<string> ids = Enumerable.Range(0, 120).Select(i => $"vid{i:D8}").ToList();
         IYouTubeClient youTube = YouTubeReturningAll(id => $"ch{int.Parse(id[3..]) % 60}");
 
         // Act
@@ -160,7 +160,8 @@ public class CollectionFetcherTests
         await youTube.Received(1).GetVideosAsync(
             Arg.Is<IReadOnlyList<string>>(videoIds => videoIds.SequenceEqual(new[] { "vid00000001", "vid00000002", "vid00000003" })),
             Arg.Any<CancellationToken>());
-        await Assert.That(snapshot.SourceIds).IsEquivalentTo(new[] { "vid00000001", "vid00000002", "vid00000003" }, CollectionOrdering.Matching);
+        await Assert.That(snapshot.SourceIds)
+            .IsEquivalentTo(new[] { "vid00000001", "vid00000002", "vid00000003" }, CollectionOrdering.Matching);
         await Assert.That(snapshot.Videos.Count).IsEqualTo(3);
     }
 

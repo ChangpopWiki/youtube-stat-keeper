@@ -86,7 +86,8 @@ public class SnapshotValidatorTests
     {
         // Act & Assert
         // 100개에서 50개면 통과해야 합니다.
-        await Assert.That(SnapshotValidator.Validate(Snapshot(50, 50), Previous(100, 100), Threshold, allowShrink: false)).IsNull();
+        await Assert.That(SnapshotValidator.Validate(Snapshot(50, 50), Previous(100, 100), Threshold, allowShrink: false))
+            .IsNull();
     }
 
     /// <summary>
@@ -112,7 +113,8 @@ public class SnapshotValidatorTests
     {
         // Act & Assert
         // 반환 영상이 50개면 통과해야 합니다.
-        await Assert.That(SnapshotValidator.Validate(Snapshot(100, 50), Previous(100, 100), Threshold, allowShrink: false)).IsNull();
+        await Assert.That(SnapshotValidator.Validate(Snapshot(100, 50), Previous(100, 100), Threshold, allowShrink: false))
+            .IsNull();
     }
 
     /// <summary>
@@ -123,8 +125,10 @@ public class SnapshotValidatorTests
     {
         // Act & Assert
         // 소스가 크게 줄어도 통과하고, 반환 영상이 줄면 중단해야 합니다.
-        await Assert.That(SnapshotValidator.Validate(Snapshot(1, 100), Previous(null, 100), Threshold, allowShrink: false)).IsNull();
-        await Assert.That(SnapshotValidator.Validate(Snapshot(100, 49), Previous(null, 100), Threshold, allowShrink: false)).IsNotNull();
+        await Assert.That(SnapshotValidator.Validate(Snapshot(1, 100), Previous(null, 100), Threshold, allowShrink: false))
+            .IsNull();
+        await Assert.That(SnapshotValidator.Validate(Snapshot(100, 49), Previous(null, 100), Threshold, allowShrink: false))
+            .IsNotNull();
     }
 
     /// <summary>

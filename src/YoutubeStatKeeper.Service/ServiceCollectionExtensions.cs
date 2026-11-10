@@ -43,7 +43,7 @@ public static class ServiceCollectionExtensions
         services.AddOptions<VideoSourceOptions>()
             .BindConfiguration(VideoSourceOptions.SectionName)
             .Validate(options => options.Type is not null, "VideoSource:Type(cargo | text)이 설정되지 않았습니다.")
-            .Validate(options => !string.IsNullOrWhiteSpace(options.Url), "VideoSource:Url이 설정되지 않았습니다.")
+            .Validate(options => string.IsNullOrWhiteSpace(options.Url) is false, "VideoSource:Url이 설정되지 않았습니다.")
             .Validate(options => options.Type != VideoSourceType.Cargo || CargoVideoIdSource.ValidateUrl(options.Url) is null,
                 "VideoSource:Url이 올바른 cargoquery URL이 아닙니다 (action=cargoquery, fields= 필요).")
             .ValidateOnStart();
@@ -71,7 +71,7 @@ public static class ServiceCollectionExtensions
         // 설정을 읽고 기동 시 검증합니다.
         services.AddOptions<YouTubeOptions>()
             .BindConfiguration(YouTubeOptions.SectionName)
-            .Validate(options => !string.IsNullOrWhiteSpace(options.ApiKey), "YouTube:ApiKey가 설정되지 않았습니다.")
+            .Validate(options => string.IsNullOrWhiteSpace(options.ApiKey) is false, "YouTube:ApiKey가 설정되지 않았습니다.")
             .ValidateOnStart();
 
         // 클라이언트는 하나를 공유합니다.

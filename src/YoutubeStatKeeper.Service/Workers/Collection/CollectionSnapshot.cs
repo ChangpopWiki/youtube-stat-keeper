@@ -38,5 +38,5 @@ public sealed record CollectionSnapshot(
     /// <param name="videos">채널 ID를 뽑을 영상.</param>
     /// <returns>처음 등장 순서대로의 채널 ID.</returns>
     internal static IEnumerable<string> ChannelIdsOf(IEnumerable<VideoDto> videos) =>
-        videos.Select(v => v.Metadata.ChannelId).Where(id => !string.IsNullOrEmpty(id)).Distinct();
+        videos.Select(v => v.Metadata.ChannelId).Where(id => string.IsNullOrEmpty(id) is false).Distinct();
 }

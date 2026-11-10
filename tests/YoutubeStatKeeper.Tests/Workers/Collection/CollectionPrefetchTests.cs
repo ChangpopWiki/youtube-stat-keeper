@@ -136,6 +136,7 @@ public class CollectionPrefetchTests : IDisposable
             RunId = run.Id
         });
 
+        // 저장하고 시드 run의 ID를 돌려줍니다.
         await dbContext.SaveChangesAsync();
         return run.Id;
     }

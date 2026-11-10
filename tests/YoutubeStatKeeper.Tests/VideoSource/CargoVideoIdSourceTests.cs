@@ -451,7 +451,8 @@ public class CargoVideoIdSourceTests
         // Arrange
         // 세 행씩 두 페이지 뒤에 빈 페이지를 주게 합니다.
         var offsets = new List<string>();
-        MockHttpMessageHandler mockHttp = RecordingOffsets(new Queue<string>([Page("a", "b", "c"), Page("d", "e", "f"), Page()]), offsets);
+        MockHttpMessageHandler mockHttp = RecordingOffsets(
+            new Queue<string>([Page("a", "b", "c"), Page("d", "e", "f"), Page()]), offsets);
 
         // Act
         // ID를 가져옵니다.

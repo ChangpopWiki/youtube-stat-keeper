@@ -16,8 +16,10 @@ public static class ChannelEndpoints
     /// <param name="app">웹 앱.</param>
     public static void MapChannelEndpoints(this WebApplication app)
     {
+        // 같은 경로 아래로 묶습니다.
         RouteGroupBuilder group = app.MapGroup("/channels");
 
+        // 조회 엔드포인트를 연결합니다.
         group.MapGet("/{channelId}", GetChannelAsync);
         group.MapGet("/{channelId}/history", GetChannelHistoryAsync);
         group.MapGet("/{channelId}/metadata-history", GetChannelMetadataHistoryAsync);
@@ -31,9 +33,12 @@ public static class ChannelEndpoints
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>채널 정보. 없으면 404.</returns>
-    private static async Task<Results<Ok<ChannelResponse>, NotFound>> GetChannelAsync(string channelId, AppDbContext dbContext, CancellationToken cancellationToken)
+    private static async Task<Results<Ok<ChannelResponse>, NotFound>> GetChannelAsync(
+        string channelId, AppDbContext dbContext, CancellationToken cancellationToken)
     {
-        Channel? channel = await dbContext.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.ChannelId == channelId, cancellationToken);
+        Channel? channel = await dbContext.Channels
+            .AsNoTracking()
+            .FirstOrDefaultAsync(c => c.ChannelId == channelId, cancellationToken);
         return channel is null ? TypedResults.NotFound() : TypedResults.Ok(ChannelResponse.From(channel));
     }
 

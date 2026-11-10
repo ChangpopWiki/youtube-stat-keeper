@@ -30,7 +30,7 @@ public class RetryPolicy(TimeProvider time, ILogger<RetryPolicy> logger)
             {
                 return await action();
             }
-            catch (Exception ex) when (attempt < MaxRetries && !cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (attempt < MaxRetries && cancellationToken.IsCancellationRequested is false)
             {
                 logger.LogWarning(ex, "시도 {Attempt} 실패. {Delay} 후 재시도합니다...", attempt, delay);
                 await Task.Delay(delay, time, cancellationToken);

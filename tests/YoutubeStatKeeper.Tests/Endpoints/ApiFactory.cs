@@ -37,7 +37,10 @@ public sealed class ApiFactory(string? apiKey = "dummy", string timeKst = "00:00
         // 테스트 중에 수집이 돌지 않도록 백그라운드 서비스를 뺍니다.
         builder.ConfigureTestServices(services =>
         {
-            foreach (ServiceDescriptor descriptor in services.Where(d => d.ImplementationType == typeof(CollectionBackgroundService)).ToList())
+            List<ServiceDescriptor> schedulers = services
+                .Where(d => d.ImplementationType == typeof(CollectionBackgroundService))
+                .ToList();
+            foreach (ServiceDescriptor descriptor in schedulers)
                 services.Remove(descriptor);
         });
     }

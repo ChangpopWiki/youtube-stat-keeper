@@ -16,8 +16,10 @@ public static class VideoEndpoints
     /// <param name="app">웹 앱.</param>
     public static void MapVideoEndpoints(this WebApplication app)
     {
+        // 같은 경로 아래로 묶습니다.
         RouteGroupBuilder group = app.MapGroup("/videos");
 
+        // 조회 엔드포인트를 연결합니다.
         group.MapGet("/{videoId}", GetVideoAsync);
         group.MapGet("/{videoId}/history", GetVideoHistoryAsync);
         group.MapGet("/{videoId}/metadata-history", GetVideoMetadataHistoryAsync);
@@ -31,9 +33,12 @@ public static class VideoEndpoints
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>영상 정보. 없으면 404.</returns>
-    private static async Task<Results<Ok<VideoResponse>, NotFound>> GetVideoAsync(string videoId, AppDbContext dbContext, CancellationToken cancellationToken)
+    private static async Task<Results<Ok<VideoResponse>, NotFound>> GetVideoAsync(
+        string videoId, AppDbContext dbContext, CancellationToken cancellationToken)
     {
-        Video? video = await dbContext.Videos.AsNoTracking().FirstOrDefaultAsync(v => v.VideoId == videoId, cancellationToken);
+        Video? video = await dbContext.Videos
+            .AsNoTracking()
+            .FirstOrDefaultAsync(v => v.VideoId == videoId, cancellationToken);
         return video is null ? TypedResults.NotFound() : TypedResults.Ok(VideoResponse.From(video));
     }
 

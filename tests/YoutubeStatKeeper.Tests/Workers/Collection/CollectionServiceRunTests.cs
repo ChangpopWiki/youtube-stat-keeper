@@ -78,7 +78,8 @@ public class CollectionServiceRunTests : IDisposable
 
         // Act
         // 영상 두 개를 예약 수집합니다.
-        await CreateService(SourceOf("vid00000001", "vid00000002"), YouTubeReturningAll()).RunAsync(CollectionRunTrigger.Scheduled);
+        await CreateService(SourceOf("vid00000001", "vid00000002"), YouTubeReturningAll())
+            .RunAsync(CollectionRunTrigger.Scheduled);
 
         // Assert
         // 성공 run 하나와 집계가 남아야 합니다. 쿼터는 영상 1청크 + 채널 1청크입니다.
@@ -174,7 +175,9 @@ public class CollectionServiceRunTests : IDisposable
         await using AppDbContext dbContext = database.CreateContext();
         List<CollectionRun> runs = await dbContext.CollectionRuns.OrderBy(r => r.Id).ToListAsync();
         await Assert.That(runs.Count).IsEqualTo(2);
-        List<VideoStatsDaily> stats = await dbContext.VideoStatsDailies.Where(s => s.SnapshotDate == runs[1].SnapshotDate).ToListAsync();
+        List<VideoStatsDaily> stats = await dbContext.VideoStatsDailies
+            .Where(s => s.SnapshotDate == runs[1].SnapshotDate)
+            .ToListAsync();
         await Assert.That(stats.Count).IsEqualTo(1);
         await Assert.That(stats[0].VideoId).IsEqualTo("vid00000001");
         await Assert.That(stats[0].RunId).IsEqualTo(runs[1].Id);
@@ -233,7 +236,8 @@ public class CollectionServiceRunTests : IDisposable
 
         // Act
         // 수동 수집하면 예외가 나야 합니다.
-        await Assert.That(async () => await CreateService(SourceOf("vid00000001"), YouTubeReturningAll()).RunAsync(CollectionRunTrigger.Manual))
+        CollectionService service = CreateService(SourceOf("vid00000001"), YouTubeReturningAll());
+        await Assert.That(async () => await service.RunAsync(CollectionRunTrigger.Manual))
             .Throws<CollectionAlreadyRunningException>();
 
         // Assert
@@ -288,7 +292,8 @@ public class CollectionServiceRunTests : IDisposable
 
         // Act
         // Imported로 수집하면 예외가 나야 합니다.
-        await Assert.That(async () => await CreateService(SourceOf("vid00000001"), YouTubeReturningAll()).RunAsync(CollectionRunTrigger.Imported))
+        CollectionService service = CreateService(SourceOf("vid00000001"), YouTubeReturningAll());
+        await Assert.That(async () => await service.RunAsync(CollectionRunTrigger.Imported))
             .Throws<ArgumentOutOfRangeException>();
 
         // Assert
@@ -332,7 +337,8 @@ public class CollectionServiceRunTests : IDisposable
         await Assert.That(await dbContext.Videos.CountAsync(v => v.Status == CollectionStatus.Untracked)).IsEqualTo(0);
         await Assert.That(await dbContext.VideoStatsDailies.CountAsync(s => s.RunId == aborted.Id)).IsEqualTo(0);
         await Assert.That(await dbContext.ChannelStatsDailies.CountAsync(s => s.RunId == aborted.Id)).IsEqualTo(0);
-        await Assert.That(await dbContext.VideoStatusHistories.CountAsync(h => h.Status == CollectionStatus.Untracked)).IsEqualTo(0);
+        await Assert.That(await dbContext.VideoStatusHistories.CountAsync(h => h.Status == CollectionStatus.Untracked))
+            .IsEqualTo(0);
     }
 
     /// <summary>
@@ -349,7 +355,8 @@ public class CollectionServiceRunTests : IDisposable
 
         // Act
         // 4개로 줄어든 소스를 우회 요청과 함께 수집합니다.
-        CollectionRun? run = await CreateService(SourceOf(Ids(1, 4)), youTube).RunAsync(CollectionRunTrigger.Manual, allowShrink: true);
+        CollectionRun? run = await CreateService(SourceOf(Ids(1, 4)), youTube)
+            .RunAsync(CollectionRunTrigger.Manual, allowShrink: true);
 
         // Assert
         // 성공하고 빠진 6개가 추적 제외여야 합니다.

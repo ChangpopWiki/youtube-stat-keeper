@@ -116,6 +116,7 @@ public class CargoVideoIdSource(HttpClient httpClient, IOptions<VideoSourceOptio
             if (row["title"] is not JsonObject title) continue;
             if (title[resultKey] is not { } valueNode) continue;
 
+            // 값이 빈 문자열이면 읽을 ID가 없으므로 건너뜁니다.
             string raw = valueNode.ToString().Trim();
             if (string.IsNullOrEmpty(raw)) continue;
 

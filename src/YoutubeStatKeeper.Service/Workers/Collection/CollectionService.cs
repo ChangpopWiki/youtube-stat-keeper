@@ -59,8 +59,9 @@ public class CollectionService(
             CollectionSnapshot snapshot = await fetcher.FetchAsync(cancellationToken);
 
             // 소스 이상이면 반영하지 않고 중단합니다(상태 이력이 오염되지 않도록).
+            CollectionRun? lastSucceeded = await ledger.FindLastSucceededAsync(cancellationToken);
             string? abortReason = SnapshotValidator.Validate(
-                snapshot, await ledger.FindLastSucceededAsync(cancellationToken), options.Value.SourceShrinkThreshold, allowShrink);
+                snapshot, lastSucceeded, options.Value.SourceShrinkThreshold, allowShrink);
             if (abortReason is not null)
             {
                 // 중단을 기록하고 우회 방법을 함께 알립니다.
@@ -74,6 +75,7 @@ public class CollectionService(
             if (allowShrink)
                 logger.LogWarning("소스 이상 가드를 우회합니다 (run {RunId})", run.Id);
 
+            // 스냅숏을 반영하고 run을 성공으로 끝냅니다.
             await applier.ApplyAsync(run, snapshot, cancellationToken);
         }
         catch (Exception ex)

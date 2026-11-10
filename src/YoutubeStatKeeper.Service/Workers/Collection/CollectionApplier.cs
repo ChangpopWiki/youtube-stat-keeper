@@ -36,11 +36,13 @@ public class CollectionApplier(
 
         // 영상을 반영하고, 반환되지 않은 영상을 이용 불가로 바꿉니다.
         UpsertResult videos = await videoWriter.UpsertAsync(snapshot.Videos, run, cancellationToken);
-        int videoUnavailable = await videoWriter.TransitionAsync(snapshot.MissingVideoIds, CollectionStatus.Unavailable, run, cancellationToken);
+        int videoUnavailable = await videoWriter.TransitionAsync(
+            snapshot.MissingVideoIds, CollectionStatus.Unavailable, run, cancellationToken);
 
         // 채널을 반영하고, 반환되지 않은 채널을 이용 불가로 바꿉니다.
         UpsertResult channels = await channelWriter.UpsertAsync(snapshot.Channels, run, cancellationToken);
-        int channelUnavailable = await channelWriter.TransitionAsync(snapshot.MissingChannelIds, CollectionStatus.Unavailable, run, cancellationToken);
+        int channelUnavailable = await channelWriter.TransitionAsync(
+            snapshot.MissingChannelIds, CollectionStatus.Unavailable, run, cancellationToken);
 
         // 소스에서 빠진 영상과 더 이상 참조되지 않는 채널을 추적 제외로 바꿉니다.
         IReadOnlySet<string> referencedChannelIds = snapshot.ReferencedChannelIds;

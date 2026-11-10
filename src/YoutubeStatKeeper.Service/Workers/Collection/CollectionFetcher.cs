@@ -51,16 +51,18 @@ public class CollectionFetcher(
         var videos = new List<VideoDto>();
         foreach (string[] chunk in sourceIds.Chunk(ApiBatchSize))
         {
-            videos.AddRange(await retryPolicy.ExecuteAsync(() => youTubeClient.GetVideosAsync(chunk, cancellationToken), cancellationToken));
+            videos.AddRange(await retryPolicy.ExecuteAsync(
+                () => youTubeClient.GetVideosAsync(chunk, cancellationToken), cancellationToken));
             quotaUnits++;
         }
 
         // 영상이 참조하는 채널을 청크별로 조회합니다.
-        var channelIds = CollectionSnapshot.ChannelIdsOf(videos).ToList();
+        List<string> channelIds = CollectionSnapshot.ChannelIdsOf(videos).ToList();
         var channels = new List<ChannelDto>();
         foreach (string[] chunk in channelIds.Chunk(ApiBatchSize))
         {
-            channels.AddRange(await retryPolicy.ExecuteAsync(() => youTubeClient.GetChannelsAsync(chunk, cancellationToken), cancellationToken));
+            channels.AddRange(await retryPolicy.ExecuteAsync(
+                () => youTubeClient.GetChannelsAsync(chunk, cancellationToken), cancellationToken));
             quotaUnits++;
         }
 
