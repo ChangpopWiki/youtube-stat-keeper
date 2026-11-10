@@ -2,8 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using YoutubeStatKeeper.Core.Data;
 using YoutubeStatKeeper.Core.Models;
 using YoutubeStatKeeper.Core.YouTube;
-using YoutubeStatKeeper.Service.Workers;
 using YoutubeStatKeeper.Service.Workers.Collection;
+using static YoutubeStatKeeper.Tests.Workers.Collection.CollectionFixtures;
 
 namespace YoutubeStatKeeper.Tests.Workers.Collection;
 
@@ -35,26 +35,6 @@ public class VideoWriterTests : IDisposable
         CommentCount: 3);
 
     /// <summary>
-    /// 스키마를 만들고 오늘 날짜의 Running run을 저장합니다.
-    /// </summary>
-    /// <param name="dbContext">DB 컨텍스트.</param>
-    /// <returns>저장한 run.</returns>
-    private static async Task<CollectionRun> SeedRunAsync(AppDbContext dbContext)
-    {
-        await dbContext.Database.MigrateAsync();
-        var run = new CollectionRun
-        {
-            SnapshotDate = KstDate.DateOf(DateTime.UtcNow),
-            Trigger = CollectionRunTrigger.Manual,
-            Status = CollectionRunStatus.Running,
-            StartedAt = DateTime.UtcNow
-        };
-        dbContext.CollectionRuns.Add(run);
-        await dbContext.SaveChangesAsync();
-        return run;
-    }
-
-    /// <summary>
     /// 메타데이터가 같으면 이력을 더하지 않고 통계만 갱신하는지 확인합니다.
     /// </summary>
     [Test]
@@ -63,7 +43,7 @@ public class VideoWriterTests : IDisposable
         // Arrange
         // 영상을 한 번 반영해 둡니다.
         await using AppDbContext dbContext = database.CreateContext();
-        CollectionRun run = await SeedRunAsync(dbContext);
+        CollectionRun run = await SeedRunningRunAsync(dbContext);
         var writer = new VideoWriter(dbContext, TimeProvider.System);
         await writer.UpsertAsync([BaseVideoDto()], run, CancellationToken.None);
         await dbContext.SaveChangesAsync();
@@ -89,7 +69,7 @@ public class VideoWriterTests : IDisposable
         // Arrange
         // 공개 상태가 public인 영상을 반영해 둡니다.
         await using AppDbContext dbContext = database.CreateContext();
-        CollectionRun run = await SeedRunAsync(dbContext);
+        CollectionRun run = await SeedRunningRunAsync(dbContext);
         var writer = new VideoWriter(dbContext, TimeProvider.System);
         VideoDto dto = BaseVideoDto();
         UpsertResult first = await writer.UpsertAsync(
@@ -122,7 +102,7 @@ public class VideoWriterTests : IDisposable
         // Arrange
         // 영상을 반영해 둡니다.
         await using AppDbContext dbContext = database.CreateContext();
-        CollectionRun run = await SeedRunAsync(dbContext);
+        CollectionRun run = await SeedRunningRunAsync(dbContext);
         var writer = new VideoWriter(dbContext, TimeProvider.System);
         await writer.UpsertAsync([BaseVideoDto()], run, CancellationToken.None);
         await dbContext.SaveChangesAsync();
@@ -141,7 +121,10 @@ public class VideoWriterTests : IDisposable
         await Assert.That(first).IsEqualTo(1);
         await Assert.That(repeated).IsEqualTo(0);
         await using AppDbContext verifyContext = database.CreateContext();
-        List<CollectionStatus> statuses = await verifyContext.VideoStatusHistories.OrderBy(h => h.Id).Select(h => h.Status).ToListAsync();
+        List<CollectionStatus> statuses = await verifyContext.VideoStatusHistories
+            .OrderBy(h => h.Id)
+            .Select(h => h.Status)
+            .ToListAsync();
         await Assert.That(statuses).IsEquivalentTo(
             new[] { CollectionStatus.Available, CollectionStatus.Unavailable, CollectionStatus.Available });
         await Assert.That((await verifyContext.Videos.SingleAsync()).Status).IsEqualTo(CollectionStatus.Available);
@@ -156,7 +139,7 @@ public class VideoWriterTests : IDisposable
         // Arrange
         // 영상 두 개를 반영해 둡니다.
         await using AppDbContext dbContext = database.CreateContext();
-        CollectionRun run = await SeedRunAsync(dbContext);
+        CollectionRun run = await SeedRunningRunAsync(dbContext);
         var writer = new VideoWriter(dbContext, TimeProvider.System);
         await writer.UpsertAsync(
             [BaseVideoDto(), BaseVideoDto() with { VideoId = "vid2" }], run, CancellationToken.None);
@@ -171,8 +154,10 @@ public class VideoWriterTests : IDisposable
         // vid2만 추적 제외여야 합니다.
         await Assert.That(untracked).IsEqualTo(1);
         await using AppDbContext verifyContext = database.CreateContext();
-        await Assert.That((await verifyContext.Videos.SingleAsync(v => v.VideoId == "vid1")).Status).IsEqualTo(CollectionStatus.Available);
-        await Assert.That((await verifyContext.Videos.SingleAsync(v => v.VideoId == "vid2")).Status).IsEqualTo(CollectionStatus.Untracked);
+        await Assert.That((await verifyContext.Videos.SingleAsync(v => v.VideoId == "vid1")).Status)
+            .IsEqualTo(CollectionStatus.Available);
+        await Assert.That((await verifyContext.Videos.SingleAsync(v => v.VideoId == "vid2")).Status)
+            .IsEqualTo(CollectionStatus.Untracked);
     }
 
     /// <summary>

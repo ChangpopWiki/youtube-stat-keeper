@@ -3,7 +3,7 @@ namespace YoutubeStatKeeper.Core.Models;
 /// <summary>
 /// 추적 중인 영상의 최신 메타데이터와 통계를 담는 엔티티입니다.
 /// </summary>
-public class Video
+public class Video : ITrackedEntity<VideoMetadata>
 {
     /// <summary>
     /// YouTube 영상 ID를 가져오거나 설정합니다.
@@ -39,4 +39,7 @@ public class Video
     /// 이 행을 마지막으로 고친 UTC 시각을 가져오거나 설정합니다.
     /// </summary>
     public DateTime UpdatedAt { get; set; }
+
+    /// <inheritdoc/>
+    string ITrackedEntity<VideoMetadata>.Id => VideoId;
 }

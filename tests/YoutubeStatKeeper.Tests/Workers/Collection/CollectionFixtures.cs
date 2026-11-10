@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -84,6 +85,29 @@ internal static class CollectionFixtures
     }
 
     /// <summary>
+    /// 스키마를 만들고(이미 있으면 그대로 두고) 오늘 날짜의 Running run을 저장합니다.
+    /// </summary>
+    /// <param name="dbContext">DB 컨텍스트.</param>
+    /// <returns>저장한 run.</returns>
+    public static async Task<CollectionRun> SeedRunningRunAsync(AppDbContext dbContext)
+    {
+        // 스키마를 맞춥니다.
+        await dbContext.Database.MigrateAsync();
+
+        // run을 저장합니다.
+        var run = new CollectionRun
+        {
+            SnapshotDate = KstDate.DateOf(DateTime.UtcNow),
+            Trigger = CollectionRunTrigger.Manual,
+            Status = CollectionRunStatus.Running,
+            StartedAt = DateTime.UtcNow
+        };
+        dbContext.CollectionRuns.Add(run);
+        await dbContext.SaveChangesAsync();
+        return run;
+    }
+
+    /// <summary>
     /// 주어진 DB 컨텍스트에 run을 기록하는 원장을 만듭니다.
     /// </summary>
     /// <param name="dbContext">원장이 쓸 DB 컨텍스트.</param>
@@ -102,14 +126,23 @@ internal static class CollectionFixtures
     /// <param name="time">시계. 없으면 시스템 시계입니다.</param>
     /// <returns>수집 서비스.</returns>
     public static CollectionService CreateService(
-        AppDbContext dbContext, IVideoIdSource source, IYouTubeClient youTube, CollectionOptions? options = null, TimeProvider? time = null)
+        AppDbContext dbContext,
+        IVideoIdSource source,
+        IYouTubeClient youTube,
+        CollectionOptions? options = null,
+        TimeProvider? time = null)
     {
         time ??= TimeProvider.System;
         CollectionRunLedger ledger = CreateLedger(dbContext, time);
+        var retryPolicy = new RetryPolicy(time, NullLogger<RetryPolicy>.Instance);
+        var fetcher = new CollectionFetcher(source, youTube, retryPolicy, NullLogger<CollectionFetcher>.Instance);
+        var applier = new CollectionApplier(
+            dbContext, new VideoWriter(dbContext, time), new ChannelWriter(dbContext, time), ledger,
+            NullLogger<CollectionApplier>.Instance);
         return new CollectionService(
             ledger,
-            new CollectionFetcher(source, youTube, new RetryPolicy(time, NullLogger<RetryPolicy>.Instance), NullLogger<CollectionFetcher>.Instance),
-            new CollectionApplier(dbContext, new VideoWriter(dbContext, time), new ChannelWriter(dbContext, time), ledger, NullLogger<CollectionApplier>.Instance),
+            fetcher,
+            applier,
             Options.Create(options ?? new CollectionOptions()),
             time,
             NullLogger<CollectionService>.Instance);

@@ -15,4 +15,8 @@ public record VideoDto(
     VideoMetadata Metadata,
     long? ViewCount,
     long? LikeCount,
-    long? CommentCount);
+    long? CommentCount) : IYouTubeResource<VideoMetadata>
+{
+    /// <inheritdoc/>
+    string IYouTubeResource<VideoMetadata>.Id => VideoId;
+}

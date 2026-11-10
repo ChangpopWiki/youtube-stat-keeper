@@ -3,7 +3,7 @@ namespace YoutubeStatKeeper.Core.Models;
 /// <summary>
 /// 채널 통계의 하루 스냅숏 행입니다.
 /// </summary>
-public class ChannelStatsDaily
+public class ChannelStatsDaily : IDailyStats
 {
     /// <summary>
     /// 대상 채널 ID를 가져오거나 설정합니다.
@@ -39,4 +39,7 @@ public class ChannelStatsDaily
     /// 대상 채널을 가져오거나 설정합니다.
     /// </summary>
     public Channel? Channel { get; set; }
+
+    /// <inheritdoc/>
+    string IDailyStats.TrackedId => ChannelId;
 }

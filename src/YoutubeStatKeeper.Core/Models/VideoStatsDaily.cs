@@ -3,7 +3,7 @@ namespace YoutubeStatKeeper.Core.Models;
 /// <summary>
 /// 영상 통계의 하루 스냅숏 행입니다.
 /// </summary>
-public class VideoStatsDaily
+public class VideoStatsDaily : IDailyStats
 {
     /// <summary>
     /// 대상 영상 ID를 가져오거나 설정합니다.
@@ -39,4 +39,7 @@ public class VideoStatsDaily
     /// 대상 영상을 가져오거나 설정합니다.
     /// </summary>
     public Video? Video { get; set; }
+
+    /// <inheritdoc/>
+    string IDailyStats.TrackedId => VideoId;
 }

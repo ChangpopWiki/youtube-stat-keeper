@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using YoutubeStatKeeper.Core.Data;
 using YoutubeStatKeeper.Core.Models;
-using YoutubeStatKeeper.Service.Workers;
 using YoutubeStatKeeper.Service.Workers.Collection;
 using static YoutubeStatKeeper.Tests.Workers.Collection.CollectionFixtures;
 
@@ -29,25 +28,6 @@ public class CollectionApplierTests : IDisposable
         NullLogger<CollectionApplier>.Instance);
 
     /// <summary>
-    /// 오늘 날짜의 Running run을 저장합니다.
-    /// </summary>
-    /// <param name="dbContext">DB 컨텍스트.</param>
-    /// <returns>저장한 run.</returns>
-    private static async Task<CollectionRun> SeedRunningAsync(AppDbContext dbContext)
-    {
-        var run = new CollectionRun
-        {
-            SnapshotDate = KstDate.DateOf(DateTime.UtcNow),
-            Trigger = CollectionRunTrigger.Manual,
-            Status = CollectionRunStatus.Running,
-            StartedAt = DateTime.UtcNow,
-        };
-        dbContext.CollectionRuns.Add(run);
-        await dbContext.SaveChangesAsync();
-        return run;
-    }
-
-    /// <summary>
     /// 스냅숏을 반영해 행을 만들고 run을 집계와 함께 성공으로 끝내는지 확인합니다.
     /// </summary>
     [Test]
@@ -56,8 +36,7 @@ public class CollectionApplierTests : IDisposable
         // Arrange
         // 소스 3개 중 2개를 반환한 스냅숏을 준비합니다.
         await using AppDbContext dbContext = database.CreateContext();
-        await dbContext.Database.MigrateAsync();
-        CollectionRun run = await SeedRunningAsync(dbContext);
+        CollectionRun run = await SeedRunningRunAsync(dbContext);
         var snapshot = new CollectionSnapshot(
             ["v1", "v2", "v3"],
             [Video("v1", "ch1"), Video("v2", "ch1")],
@@ -104,7 +83,7 @@ public class CollectionApplierTests : IDisposable
             UpdatedAt = DateTime.UtcNow,
         });
         await dbContext.SaveChangesAsync();
-        CollectionRun run = await SeedRunningAsync(dbContext);
+        CollectionRun run = await SeedRunningRunAsync(dbContext);
         var snapshot = new CollectionSnapshot(["v1"], [Video("v1", "ch1")], [], QuotaUnits: 2);
 
         // Act
@@ -130,8 +109,7 @@ public class CollectionApplierTests : IDisposable
         // Arrange
         // Running run을 만든 뒤, 다른 연결에서 중단된 run으로 정리합니다.
         await using AppDbContext dbContext = database.CreateContext();
-        await dbContext.Database.MigrateAsync();
-        CollectionRun run = await SeedRunningAsync(dbContext);
+        CollectionRun run = await SeedRunningRunAsync(dbContext);
         await using (AppDbContext otherContext = database.CreateContext())
         {
             await CreateLedger(otherContext).FailInterruptedAsync(CancellationToken.None);

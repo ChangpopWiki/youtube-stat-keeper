@@ -3,7 +3,7 @@ namespace YoutubeStatKeeper.Core.Models;
 /// <summary>
 /// 추적 중인 채널의 최신 메타데이터와 통계를 담는 엔티티입니다.
 /// </summary>
-public class Channel
+public class Channel : ITrackedEntity<ChannelMetadata>
 {
     /// <summary>
     /// YouTube 채널 ID를 가져오거나 설정합니다.
@@ -44,4 +44,7 @@ public class Channel
     /// 이 행을 마지막으로 고친 UTC 시각을 가져오거나 설정합니다.
     /// </summary>
     public DateTime UpdatedAt { get; set; }
+
+    /// <inheritdoc/>
+    string ITrackedEntity<ChannelMetadata>.Id => ChannelId;
 }

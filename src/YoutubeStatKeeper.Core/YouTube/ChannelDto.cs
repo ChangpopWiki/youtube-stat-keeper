@@ -17,4 +17,8 @@ public record ChannelDto(
     long? SubscriberCount,
     long? ViewCount,
     long? VideoCount,
-    bool? HiddenSubscriberCount = null);
+    bool? HiddenSubscriberCount = null) : IYouTubeResource<ChannelMetadata>
+{
+    /// <inheritdoc/>
+    string IYouTubeResource<ChannelMetadata>.Id => ChannelId;
+}
