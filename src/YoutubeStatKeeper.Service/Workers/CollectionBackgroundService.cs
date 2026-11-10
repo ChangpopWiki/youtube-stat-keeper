@@ -30,7 +30,7 @@ public class CollectionBackgroundService(
     /// <returns>반복이 끝나면 완료되는 작업.</returns>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        while (!stoppingToken.IsCancellationRequested)
+        while (stoppingToken.IsCancellationRequested is false)
         {
             try
             {
@@ -56,19 +56,6 @@ public class CollectionBackgroundService(
             {
                 break;
             }
-            catch (CollectionAlreadyRunningException)
-            {
-                // 오늘이 아닌 날짜의 Running이 남아 있으면 판단이 이를 보지 못하므로, 여기서도 간격을 둡니다.
-                logger.LogInformation("다른 수집이 실행 중이라 {Delay} 후 다시 판단합니다", CollectionSchedule.RunningRecheckDelay);
-                try
-                {
-                    await Task.Delay(CollectionSchedule.RunningRecheckDelay, time, stoppingToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-            }
             catch (Exception ex)
             {
                 // 판단이 실패하면 바로 반복하지 않도록 간격을 둡니다.
@@ -86,7 +73,7 @@ public class CollectionBackgroundService(
     }
 
     /// <summary>
-    /// 오늘(KST) run 기록을 읽어 다음 행동을 정합니다.
+    /// 오늘(KST) run과 실행 중인 run 기록을 읽어 다음 행동을 정합니다.
     /// </summary>
     /// <param name="cancellationToken">취소 토큰.</param>
     /// <returns>다음 행동.</returns>
@@ -96,13 +83,13 @@ public class CollectionBackgroundService(
         DateTime nowUtc = time.UtcNow;
         DateOnly todayKst = KstDate.DateOf(nowUtc);
 
-        // 오늘 run 기록을 읽습니다.
+        // 오늘 run과, 날짜와 무관하게 실행 중인 run을 읽습니다.
         using IServiceScope scope = scopeFactory.CreateScope();
         var ledger = scope.ServiceProvider.GetRequiredService<CollectionRunLedger>();
-        IReadOnlyList<CollectionRun> todayRuns = await ledger.ListOnAsync(todayKst, cancellationToken);
+        IReadOnlyList<CollectionRun> runs = await ledger.ListOnOrRunningAsync(todayKst, cancellationToken);
 
         // 기록으로 판단합니다.
-        return CollectionSchedule.Decide(nowUtc, options.Value, todayRuns);
+        return CollectionSchedule.Decide(nowUtc, options.Value, runs);
     }
 
     /// <summary>
@@ -118,7 +105,12 @@ public class CollectionBackgroundService(
         {
             await collectionService.RunAsync(CollectionRunTrigger.Scheduled, cancellationToken: cancellationToken);
         }
-        catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is not CollectionAlreadyRunningException)
+        catch (CollectionAlreadyRunningException)
+        {
+            // 판단과 시작 사이에 다른 프로세스가 먼저 시작했습니다. 다음 판단이 그 run을 보고 간격을 둡니다.
+            logger.LogInformation("다른 수집이 먼저 시작되어 이번 실행을 건너뜁니다");
+        }
+        catch (Exception ex) when (cancellationToken.IsCancellationRequested is false)
         {
             // run은 Failed로 기록되었습니다. 다음 판단에서 재시도 간격을 지킵니다.
             logger.LogError(ex, "수집이 실패했습니다. 재시도 간격 {RetryInterval} 후 다시 시도합니다.", options.Value.RetryInterval);

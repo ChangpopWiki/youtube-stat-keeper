@@ -34,15 +34,17 @@ public class CollectionRunLedger(AppDbContext dbContext, TimeProvider time, ILog
             r => r.SnapshotDate == snapshotDate && r.Status == CollectionRunStatus.Succeeded, cancellationToken);
 
     /// <summary>
-    /// 주어진 스냅숏 날짜의 run을 모두 읽습니다.
+    /// 주어진 스냅숏 날짜의 run과, 날짜와 무관하게 실행 중인 run을 모두 읽습니다.
+    /// 실행 중인 run은 다른 날짜의 것이어도 새 run 시작을 막으므로, 스케줄 판단에는 함께 필요합니다.
     /// </summary>
     /// <param name="snapshotDate">스냅숏 날짜(KST).</param>
     /// <param name="cancellationToken">취소 토큰.</param>
-    /// <returns>그 날짜의 run 목록.</returns>
-    public async Task<IReadOnlyList<CollectionRun>> ListOnAsync(DateOnly snapshotDate, CancellationToken cancellationToken) =>
+    /// <returns>그 날짜의 run과 실행 중인 run 목록.</returns>
+    public async Task<IReadOnlyList<CollectionRun>> ListOnOrRunningAsync(
+        DateOnly snapshotDate, CancellationToken cancellationToken) =>
         await dbContext.CollectionRuns
             .AsNoTracking()
-            .Where(r => r.SnapshotDate == snapshotDate)
+            .Where(r => r.SnapshotDate == snapshotDate || r.Status == CollectionRunStatus.Running)
             .ToListAsync(cancellationToken);
 
     /// <summary>
@@ -66,7 +68,8 @@ public class CollectionRunLedger(AppDbContext dbContext, TimeProvider time, ILog
     /// <param name="cancellationToken">취소 토큰.</param>
     /// <returns>저장한 run.</returns>
     /// <exception cref="CollectionAlreadyRunningException">다른 run이 이미 실행 중인 경우.</exception>
-    public async Task<CollectionRun> StartAsync(DateOnly snapshotDate, CollectionRunTrigger trigger, CancellationToken cancellationToken)
+    public async Task<CollectionRun> StartAsync(
+        DateOnly snapshotDate, CollectionRunTrigger trigger, CancellationToken cancellationToken)
     {
         // run을 추가합니다.
         var run = new CollectionRun
@@ -83,7 +86,8 @@ public class CollectionRunLedger(AppDbContext dbContext, TimeProvider time, ILog
         {
             await dbContext.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteExtendedErrorCode: SqliteConstraintUnique })
+        catch (DbUpdateException ex)
+            when (ex.InnerException is SqliteException { SqliteExtendedErrorCode: SqliteConstraintUnique })
         {
             // Running은 부분 유니크 인덱스로 하나만 허용됩니다.
             dbContext.ChangeTracker.Clear();
@@ -121,6 +125,7 @@ public class CollectionRunLedger(AppDbContext dbContext, TimeProvider time, ILog
                 .SetProperty(r => r.QuotaUnits, counts.QuotaUnits),
             cancellationToken);
 
+        // 기록이 반영됐는지 확인하고, 호출자가 가진 run을 기록한 값으로 맞춥니다.
         await ConfirmFinishedAsync(run, finished, cancellationToken);
     }
 
@@ -133,7 +138,8 @@ public class CollectionRunLedger(AppDbContext dbContext, TimeProvider time, ILog
     /// <param name="cancellationToken">취소 토큰.</param>
     /// <returns>기록하면 완료되는 작업.</returns>
     /// <exception cref="CollectionRunSupersededException">run이 더 이상 Running이 아닌 경우.</exception>
-    public async Task AbortAsync(CollectionRun run, CollectionSnapshot snapshot, string reason, CancellationToken cancellationToken)
+    public async Task AbortAsync(
+        CollectionRun run, CollectionSnapshot snapshot, string reason, CancellationToken cancellationToken)
     {
         // 아직 Running일 때만 중단으로 바꿉니다.
         DateTime finishedAt = time.UtcNow;
@@ -147,6 +153,7 @@ public class CollectionRunLedger(AppDbContext dbContext, TimeProvider time, ILog
                 .SetProperty(r => r.QuotaUnits, snapshot.QuotaUnits),
             cancellationToken);
 
+        // 기록이 반영됐는지 확인하고, 호출자가 가진 run을 기록한 값으로 맞춥니다.
         await ConfirmFinishedAsync(run, finished, cancellationToken);
     }
 

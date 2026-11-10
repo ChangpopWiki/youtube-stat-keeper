@@ -393,4 +393,122 @@ public class CollectionScheduleTests
         // 지금 실행해야 합니다.
         await Assert.That(decision.IsDueNow).IsTrue();
     }
+    /// <summary>
+    /// 다른 날짜의 run이 실행 중이어도 새 run을 시작하지 않고 잠시 뒤 다시 확인하는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task Decide_RunningOnAnotherDate_RechecksAfterRunningRecheckDelay()
+    {
+        // Arrange
+        // 어제 날짜로 시작해 아직 실행 중인 run을 준비합니다.
+        DateTime now = Utc(9, 20);
+        CollectionRun running = Run(CollectionRunStatus.Running);
+        running.SnapshotDate = running.SnapshotDate.AddDays(-1);
+
+        // Act
+        // 판단합니다.
+        ScheduleDecision decision = CollectionSchedule.Decide(now, Defaults, [running]);
+
+        // Assert
+        // 재확인 간격 뒤까지 기다려야 합니다.
+        await Assert.That(decision.WaitUntilUtc).IsEqualTo(now + CollectionSchedule.RunningRecheckDelay);
+    }
+
+    /// <summary>
+    /// 다른 날짜의 끝난 run은 오늘의 성공·횟수·재시도 간격 판단에 넣지 않는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task Decide_FinishedRunsOnAnotherDate_AreIgnored()
+    {
+        // Arrange
+        // 어제 날짜의 성공 run과 방금 끝난 실패 4회를 준비합니다.
+        DateTime now = Utc(9, 20);
+        List<CollectionRun> runs = Enumerable.Range(0, 4)
+            .Select(_ => Run(CollectionRunStatus.Failed, finishedAt: now))
+            .Append(Run(CollectionRunStatus.Succeeded, finishedAt: now))
+            .ToList();
+        foreach (CollectionRun run in runs)
+            run.SnapshotDate = run.SnapshotDate.AddDays(-1);
+
+        // Act
+        // 판단합니다.
+        ScheduleDecision decision = CollectionSchedule.Decide(now, Defaults, runs);
+
+        // Assert
+        // 오늘 run이 없는 것과 같으므로 지금 실행해야 합니다.
+        await Assert.That(decision.IsDueNow).IsTrue();
+    }
+
+    /// <summary>
+    /// 자동 실행 횟수가 남아 있으면 오늘 수집이 성공할 기회가 남았다고 보는지 확인합니다. 수동 실행은 횟수에 넣지 않습니다.
+    /// </summary>
+    [Test]
+    public async Task HasAttemptLeft_ScheduledRunsBelowMax_ReturnsTrue()
+    {
+        // Arrange
+        // 자동 실패 3회와 수동 실패 2회를 준비합니다.
+        DateOnly today = KstDate.DateOf(Scheduled);
+        List<CollectionRun> runs = Enumerable.Range(0, 3)
+            .Select(_ => Run(CollectionRunStatus.Failed, finishedAt: Utc(9, 18)))
+            .Concat(Enumerable.Range(0, 2).Select(_ => Run(CollectionRunStatus.Failed, CollectionRunTrigger.Manual, Utc(9, 18))))
+            .ToList();
+
+        // Act
+        // 기회가 남았는지 확인합니다.
+        bool hasAttemptLeft = CollectionSchedule.HasAttemptLeft(Utc(9, 20), Defaults, today, runs);
+
+        // Assert
+        // 자동 실행이 한 번 남았으므로 true여야 합니다.
+        await Assert.That(hasAttemptLeft).IsTrue();
+    }
+
+    /// <summary>
+    /// 자동 실행 횟수를 다 썼으면 기회가 없다고 보고, 그중 하나가 실행 중이면 남았다고 보는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task HasAttemptLeft_MaxScheduledRunsReached_DependsOnRunningRun()
+    {
+        // Arrange
+        // 자동 실패 4회와, 마지막이 아직 실행 중인 경우를 준비합니다.
+        DateOnly today = KstDate.DateOf(Scheduled);
+        List<CollectionRun> allFailed = Enumerable.Range(0, 4)
+            .Select(_ => Run(CollectionRunStatus.Failed, finishedAt: Utc(9, 18)))
+            .ToList();
+        List<CollectionRun> lastRunning = allFailed.Take(3).Append(Run(CollectionRunStatus.Running)).ToList();
+
+        // Act
+        // 두 경우에 기회가 남았는지 확인합니다.
+        bool afterAllFailed = CollectionSchedule.HasAttemptLeft(Utc(9, 20), Defaults, today, allFailed);
+        bool whileLastRunning = CollectionSchedule.HasAttemptLeft(Utc(9, 20), Defaults, today, lastRunning);
+
+        // Assert
+        // 모두 실패했으면 false, 마지막이 실행 중이면 true여야 합니다.
+        await Assert.That(afterAllFailed).IsFalse();
+        await Assert.That(whileLastRunning).IsTrue();
+    }
+
+    /// <summary>
+    /// 날짜가 지난 수집은 그 날짜의 run이 실행 중일 때만 기회가 남았다고 보는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task HasAttemptLeft_PastDate_OnlyWhileItsRunIsRunning()
+    {
+        // Arrange
+        // 어제 날짜의 실패 run과, 어제 날짜로 시작해 아직 실행 중인 run을 준비합니다.
+        DateOnly yesterday = KstDate.DateOf(Scheduled).AddDays(-1);
+        CollectionRun failed = Run(CollectionRunStatus.Failed, finishedAt: Utc(9, 14));
+        failed.SnapshotDate = yesterday;
+        CollectionRun running = Run(CollectionRunStatus.Running);
+        running.SnapshotDate = yesterday;
+
+        // Act
+        // 자정이 지난 뒤 어제 날짜에 기회가 남았는지 확인합니다.
+        bool afterFailure = CollectionSchedule.HasAttemptLeft(Utc(9, 20), Defaults, yesterday, [failed]);
+        bool whileRunning = CollectionSchedule.HasAttemptLeft(Utc(9, 20), Defaults, yesterday, [failed, running]);
+
+        // Assert
+        // 횟수가 남았어도 날짜가 지났으면 false, 실행 중이면 true여야 합니다.
+        await Assert.That(afterFailure).IsFalse();
+        await Assert.That(whileRunning).IsTrue();
+    }
 }

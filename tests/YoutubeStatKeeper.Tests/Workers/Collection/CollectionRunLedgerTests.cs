@@ -79,7 +79,8 @@ public class CollectionRunLedgerTests : IDisposable
 
         // Act
         // run을 시작합니다.
-        CollectionRun run = await CreateLedger(dbContext, time).StartAsync(Today, CollectionRunTrigger.Manual, CancellationToken.None);
+        CollectionRun run = await CreateLedger(dbContext, time)
+            .StartAsync(Today, CollectionRunTrigger.Manual, CancellationToken.None);
 
         // Assert
         // Running run이 저장돼야 합니다.
@@ -106,7 +107,8 @@ public class CollectionRunLedgerTests : IDisposable
 
         // Act
         // 또 시작하면 예외가 나야 합니다.
-        await Assert.That(async () => await CreateLedger(dbContext, time).StartAsync(Today, CollectionRunTrigger.Manual, CancellationToken.None))
+        CollectionRunLedger ledger = CreateLedger(dbContext, time);
+        await Assert.That(async () => await ledger.StartAsync(Today, CollectionRunTrigger.Manual, CancellationToken.None))
             .Throws<CollectionAlreadyRunningException>();
 
         // Assert
@@ -243,33 +245,52 @@ public class CollectionRunLedgerTests : IDisposable
     }
 
     /// <summary>
-    /// Running run을 원인에 맞는 사유와 함께 실패로 끝내는지 확인합니다.
+    /// Running run을 예외의 종류와 메시지를 사유로 남기며 실패로 끝내는지 확인합니다.
     /// </summary>
-    /// <param name="isCancellation">True면 취소로 실패한 경우, false면 일반 예외로 실패한 경우.</param>
-    /// <param name="expectedError">기록돼야 하는 사유.</param>
     [Test]
-    [Arguments(false, "InvalidOperationException: boom")]
-    [Arguments(true, "취소됨")]
-    public async Task FailAsync_RunningRun_RecordsFailedWithCause(bool isCancellation, string expectedError)
+    public async Task FailAsync_RunningRun_RecordsFailedWithExceptionAsError()
     {
         // Arrange
-        // run을 시작하고 실패 원인을 준비합니다.
+        // run을 시작합니다.
         await database.MigrateAsync();
         await using AppDbContext dbContext = database.CreateContext();
         CollectionRunLedger ledger = CreateLedger(dbContext, time);
         CollectionRun run = await ledger.StartAsync(Today, CollectionRunTrigger.Scheduled, CancellationToken.None);
-        Exception cause = isCancellation ? new OperationCanceledException() : new InvalidOperationException("boom");
 
         // Act
-        // 실패로 끝냅니다.
-        await ledger.FailAsync(run.Id, cause);
+        // 예외를 원인으로 실패로 끝냅니다.
+        await ledger.FailAsync(run.Id, new InvalidOperationException("boom"));
 
         // Assert
-        // 실패 상태와 사유가 남아야 합니다.
+        // 실패 상태와 예외의 종류·메시지가 남아야 합니다.
         CollectionRun saved = await ReadRunAsync(run.Id);
         await Assert.That(saved.Status).IsEqualTo(CollectionRunStatus.Failed);
         await Assert.That(saved.FinishedAt).IsEqualTo(Now.UtcDateTime);
-        await Assert.That(saved.Error).IsEqualTo(expectedError);
+        await Assert.That(saved.Error).IsEqualTo("InvalidOperationException: boom");
+    }
+
+    /// <summary>
+    /// 취소로 끝난 수집은 사유를 "취소됨"으로 남기며 실패로 끝내는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task FailAsync_CancelledRun_RecordsFailedAsCancelled()
+    {
+        // Arrange
+        // run을 시작합니다.
+        await database.MigrateAsync();
+        await using AppDbContext dbContext = database.CreateContext();
+        CollectionRunLedger ledger = CreateLedger(dbContext, time);
+        CollectionRun run = await ledger.StartAsync(Today, CollectionRunTrigger.Scheduled, CancellationToken.None);
+
+        // Act
+        // 취소를 원인으로 실패로 끝냅니다.
+        await ledger.FailAsync(run.Id, new OperationCanceledException());
+
+        // Assert
+        // 실패 상태와 취소 사유가 남아야 합니다.
+        CollectionRun saved = await ReadRunAsync(run.Id);
+        await Assert.That(saved.Status).IsEqualTo(CollectionRunStatus.Failed);
+        await Assert.That(saved.Error).IsEqualTo("취소됨");
     }
 
     /// <summary>
@@ -355,7 +376,8 @@ public class CollectionRunLedgerTests : IDisposable
         await Assert.That(leftover.FinishedAt).IsEqualTo(Now.UtcDateTime.AddMinutes(5));
         await Assert.That(leftover.Error).IsEqualTo("프로세스 종료로 중단됨");
         await Assert.That((await ReadRunAsync(succeededId)).Status).IsEqualTo(CollectionRunStatus.Succeeded);
-        CollectionRun next = await CreateLedger(dbContext, time).StartAsync(Today, CollectionRunTrigger.Scheduled, CancellationToken.None);
+        CollectionRun next = await CreateLedger(dbContext, time)
+            .StartAsync(Today, CollectionRunTrigger.Scheduled, CancellationToken.None);
         await Assert.That(next.Status).IsEqualTo(CollectionRunStatus.Running);
     }
 
@@ -406,33 +428,36 @@ public class CollectionRunLedgerTests : IDisposable
     }
 
     /// <summary>
-    /// 날짜별 조회가 그 날짜의 run만 보고, 성공 여부를 그 날짜의 성공 run으로만 판단하는지 확인합니다.
+    /// 날짜별 조회가 그 날짜의 run과 다른 날짜의 실행 중인 run만 돌려주고, 성공 여부는 그 날짜의 성공 run으로만 판단하는지 확인합니다.
     /// </summary>
     [Test]
-    public async Task ListOnAsyncAndHasSucceededOnAsync_RunsOnSeveralDates_SeeOnlyGivenDate()
+    public async Task ListOnOrRunningAsyncAndHasSucceededOnAsync_RunsOnSeveralDates_SeeGivenDateAndRunningRun()
     {
         // Arrange
-        // 어제 성공, 오늘 실패 둘을 준비합니다.
+        // 그제 성공, 어제 날짜로 시작해 아직 실행 중인 run, 오늘 실패 둘을 준비합니다.
         await database.MigrateAsync();
         DateTime start = Now.UtcDateTime;
-        await SeedFinishedAsync(Today.AddDays(-1), CollectionRunStatus.Succeeded, start.AddDays(-1));
+        await SeedFinishedAsync(Today.AddDays(-2), CollectionRunStatus.Succeeded, start.AddDays(-2));
         await SeedFinishedAsync(Today, CollectionRunStatus.Failed, start);
         await SeedFinishedAsync(Today, CollectionRunStatus.Aborted, start.AddHours(1));
         await using AppDbContext dbContext = database.CreateContext();
         CollectionRunLedger ledger = CreateLedger(dbContext, time);
+        CollectionRun running = await ledger.StartAsync(
+            Today.AddDays(-1), CollectionRunTrigger.Scheduled, CancellationToken.None);
 
         // Act
-        // 오늘 run과 날짜별 성공 여부를 읽습니다.
-        IReadOnlyList<CollectionRun> todayRuns = await ledger.ListOnAsync(Today, CancellationToken.None);
+        // 오늘 기준 run 목록과 날짜별 성공 여부를 읽습니다.
+        IReadOnlyList<CollectionRun> runs = await ledger.ListOnOrRunningAsync(Today, CancellationToken.None);
         bool hasSucceededToday = await ledger.HasSucceededOnAsync(Today, CancellationToken.None);
-        bool hasSucceededYesterday = await ledger.HasSucceededOnAsync(Today.AddDays(-1), CancellationToken.None);
+        bool hasSucceededTwoDaysAgo = await ledger.HasSucceededOnAsync(Today.AddDays(-2), CancellationToken.None);
 
         // Assert
-        // 오늘 run은 둘이고, 성공은 어제에만 있어야 합니다.
-        await Assert.That(todayRuns.Count).IsEqualTo(2);
-        await Assert.That(todayRuns.All(r => r.SnapshotDate == Today)).IsTrue();
+        // 오늘 run 둘과 어제의 실행 중인 run만 있고, 성공은 그제에만 있어야 합니다.
+        await Assert.That(runs.Count).IsEqualTo(3);
+        await Assert.That(runs.Count(r => r.SnapshotDate == Today)).IsEqualTo(2);
+        await Assert.That(runs.Single(r => r.SnapshotDate != Today).Id).IsEqualTo(running.Id);
         await Assert.That(hasSucceededToday).IsFalse();
-        await Assert.That(hasSucceededYesterday).IsTrue();
+        await Assert.That(hasSucceededTwoDaysAgo).IsTrue();
     }
 
     /// <summary>

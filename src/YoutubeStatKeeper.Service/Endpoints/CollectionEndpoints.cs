@@ -40,7 +40,8 @@ public static class CollectionEndpoints
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>run 목록.</returns>
-    private static async Task<Ok<List<CollectionRunResponse>>> GetCollectionRunsAsync(int? limit, AppDbContext dbContext, CancellationToken cancellationToken)
+    private static async Task<Ok<List<CollectionRunResponse>>> GetCollectionRunsAsync(
+        int? limit, AppDbContext dbContext, CancellationToken cancellationToken)
     {
         // 요청 수를 범위 안으로 맞춰 최근 run을 읽습니다.
         int take = Math.Clamp(limit ?? DefaultRunLimit, 1, MaxRunLimit);
@@ -66,17 +67,21 @@ public static class CollectionEndpoints
     private static async Task<JsonHttpResult<HealthResponse>> GetHealthAsync(
         CollectionRunLedger ledger, IOptions<CollectionOptions> options, TimeProvider time, CancellationToken cancellationToken)
     {
-        // 마지막 성공 run을 읽습니다.
+        // 마지막 성공 run과, 지금쯤 성공했어야 하는 날짜의 run을 읽습니다.
+        DateTime nowUtc = time.UtcNow;
         CollectionRun? lastSucceeded = await ledger.FindLastSucceededAsync(cancellationToken);
+        IReadOnlyList<CollectionRun> expectedDateRuns = await ledger.ListOnOrRunningAsync(
+            CollectionHealth.ExpectedSnapshotDate(nowUtc, options.Value), cancellationToken);
 
         // 판정하고 상태 코드와 함께 돌려줍니다.
-        HealthEvaluation evaluation = CollectionHealth.Evaluate(time.UtcNow, options.Value, lastSucceeded);
+        HealthEvaluation evaluation = CollectionHealth.Evaluate(nowUtc, options.Value, lastSucceeded, expectedDateRuns);
         var body = new HealthResponse(
             evaluation.IsHealthy ? "Healthy" : "Unhealthy",
             evaluation.Reason,
             evaluation.ExpectedSnapshotDate,
             lastSucceeded is null ? null : CollectionRunResponse.From(lastSucceeded));
-        return TypedResults.Json(body, statusCode: evaluation.IsHealthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
+        int statusCode = evaluation.IsHealthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable;
+        return TypedResults.Json(body, statusCode: statusCode);
     }
 }
 
