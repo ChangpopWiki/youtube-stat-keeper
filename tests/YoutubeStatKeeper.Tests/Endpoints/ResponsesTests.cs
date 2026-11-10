@@ -30,8 +30,8 @@ public class ResponsesTests
         // Assert
         // 목록이 나뉘고 나머지 값이 그대로여야 합니다.
         await Assert.That(response.Tags).IsEquivalentTo(new[] { "a", "b" });
-        await Assert.That(response.RegionAllowed!).IsEquivalentTo(new[] { "JP", "KR" });
-        await Assert.That(response.RegionBlocked!).IsEquivalentTo(new[] { "US" });
+        await Assert.That(response.RegionAllowed?.SequenceEqual(["JP", "KR"])).IsTrue();
+        await Assert.That(response.RegionBlocked?.SequenceEqual(["US"])).IsTrue();
         await Assert.That(response.DurationSeconds).IsEqualTo(123);
         await Assert.That(response.Status).IsEqualTo(CollectionStatus.Unavailable);
     }
@@ -55,18 +55,6 @@ public class ResponsesTests
         await Assert.That(response.Tags).IsEmpty();
         await Assert.That(response.RegionAllowed).IsNull();
         await Assert.That(response.RegionBlocked).IsNull();
-    }
-
-    /// <summary>
-    /// 빈 문자열은 빈 목록이 되고, null은 null로 남는지 확인합니다.
-    /// </summary>
-    [Test]
-    public async Task SplitList_EmptyOrNull_EmptyListOrNull()
-    {
-        // Act & Assert
-        // 빈 문자열은 빈 목록, null은 null이어야 합니다.
-        await Assert.That(VideoResponse.SplitList("")!).IsEmpty();
-        await Assert.That(VideoResponse.SplitList(null)).IsNull();
     }
 
     /// <summary>

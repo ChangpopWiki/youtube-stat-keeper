@@ -41,7 +41,8 @@ public class YouTubeClient : IYouTubeClient, IDisposable
     /// <param name="ids">조회할 영상 ID(요청당 최대 50개).</param>
     /// <param name="cancellationToken">취소 토큰.</param>
     /// <returns>API가 반환한 영상.</returns>
-    public async Task<IReadOnlyList<VideoDto>> GetVideosAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<VideoDto>> GetVideosAsync(
+        IReadOnlyList<string> ids, CancellationToken cancellationToken = default)
     {
         // 필요한 파트를 모두 담아 한 번에 요청합니다.
         VideosResource.ListRequest request = service.Videos.List("snippet,contentDetails,statistics,status,liveStreamingDetails");
@@ -61,14 +62,14 @@ public class YouTubeClient : IYouTubeClient, IDisposable
                 ChannelTitle: v.Snippet?.ChannelTitle ?? string.Empty,
                 PublishedAt: SafeGetPublishedAt(v.Snippet),
                 DurationSeconds: ParseDuration(v.ContentDetails?.Duration),
-                Tags: v.Snippet?.Tags is not null ? string.Join(",", v.Snippet.Tags) : null,
+                Tags: VideoMetadata.JoinTags(v.Snippet?.Tags),
                 Description: v.Snippet?.Description,
                 CategoryId: v.Snippet?.CategoryId,
                 PrivacyStatus: v.Status?.PrivacyStatus,
                 Embeddable: v.Status?.Embeddable,
                 MadeForKids: v.Status?.MadeForKids,
-                RegionAllowed: JoinRegions(v.ContentDetails?.RegionRestriction?.Allowed),
-                RegionBlocked: JoinRegions(v.ContentDetails?.RegionRestriction?.Blocked),
+                RegionAllowed: VideoMetadata.JoinRegions(v.ContentDetails?.RegionRestriction?.Allowed),
+                RegionBlocked: VideoMetadata.JoinRegions(v.ContentDetails?.RegionRestriction?.Blocked),
                 IsAgeRestricted: v.ContentDetails is null ? null : v.ContentDetails.ContentRating?.YtRating == "ytAgeRestricted",
                 ScheduledStartAt: SafeGetUtc(() => v.LiveStreamingDetails?.ScheduledStartTimeDateTimeOffset),
                 ActualStartAt: SafeGetUtc(() => v.LiveStreamingDetails?.ActualStartTimeDateTimeOffset),
@@ -85,7 +86,8 @@ public class YouTubeClient : IYouTubeClient, IDisposable
     /// <param name="ids">조회할 채널 ID(요청당 최대 50개).</param>
     /// <param name="cancellationToken">취소 토큰.</param>
     /// <returns>API가 반환한 채널.</returns>
-    public async Task<IReadOnlyList<ChannelDto>> GetChannelsAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ChannelDto>> GetChannelsAsync(
+        IReadOnlyList<string> ids, CancellationToken cancellationToken = default)
     {
         // 필요한 파트를 담아 한 번에 요청합니다.
         ChannelsResource.ListRequest request = service.Channels.List("snippet,statistics");
@@ -138,15 +140,6 @@ public class YouTubeClient : IYouTubeClient, IDisposable
         try { return getter()?.UtcDateTime; }
         catch { return null; }
     }
-
-    /// <summary>
-    /// 국가 코드 목록을 정렬해 콤마로 잇습니다.
-    /// 응답 내 국가 코드 순서가 바뀌어도 메타데이터 변경으로 잡히지 않도록 정렬합니다.
-    /// </summary>
-    /// <param name="regions">API가 준 국가 코드.</param>
-    /// <returns>정렬해 이은 문자열. 목록이 없으면 null.</returns>
-    internal static string? JoinRegions(IList<string>? regions) =>
-        regions is null ? null : string.Join(",", regions.Order(StringComparer.Ordinal));
 
     /// <summary>
     /// ISO 8601 기간 문자열(PT1H2M3S 등)을 초로 바꿉니다.

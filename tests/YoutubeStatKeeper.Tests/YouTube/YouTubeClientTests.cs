@@ -34,28 +34,6 @@ public class YouTubeClientTests
     }
 
     /// <summary>
-    /// 국가 코드 목록이 없으면 null을 돌려주는지 확인합니다.
-    /// </summary>
-    [Test]
-    public async Task JoinRegions_Null_ReturnsNull()
-    {
-        // Act & Assert
-        // null이어야 합니다.
-        await Assert.That(YouTubeClient.JoinRegions(null)).IsNull();
-    }
-
-    /// <summary>
-    /// 국가 코드를 정렬해 콤마로 잇는지 확인합니다.
-    /// </summary>
-    [Test]
-    public async Task JoinRegions_Unsorted_ReturnsSortedCommaSeparated()
-    {
-        // Act & Assert
-        // 정렬해 이은 문자열이어야 합니다.
-        await Assert.That(YouTubeClient.JoinRegions(["US", "KR", "JP"])).IsEqualTo("JP,KR,US");
-    }
-
-    /// <summary>
     /// API 키가 비어 있으면 생성자가 실패하는지 확인합니다.
     /// </summary>
     /// <param name="apiKey">빈 API 키.</param>

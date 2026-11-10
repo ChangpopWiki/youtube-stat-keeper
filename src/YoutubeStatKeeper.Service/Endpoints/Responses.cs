@@ -63,21 +63,14 @@ public sealed record VideoResponse(
     {
         VideoMetadata metadata = video.Metadata;
         return new(
-            video.VideoId, metadata.Title, metadata.ChannelId, metadata.ChannelTitle, metadata.PublishedAt, metadata.DurationSeconds,
-            SplitList(metadata.Tags) ?? [], metadata.Description, metadata.CategoryId,
+            video.VideoId, metadata.Title, metadata.ChannelId, metadata.ChannelTitle,
+            metadata.PublishedAt, metadata.DurationSeconds,
+            metadata.GetTags(), metadata.Description, metadata.CategoryId,
             metadata.PrivacyStatus, metadata.Embeddable, metadata.MadeForKids,
-            SplitList(metadata.RegionAllowed), SplitList(metadata.RegionBlocked), metadata.IsAgeRestricted,
+            metadata.GetRegionAllowed(), metadata.GetRegionBlocked(), metadata.IsAgeRestricted,
             metadata.ScheduledStartAt, metadata.ActualStartAt, metadata.ActualEndAt,
             video.ViewCount, video.LikeCount, video.CommentCount, video.Status);
     }
-
-    /// <summary>
-    /// 저장 형식(콤마 연결)을 목록으로 되돌립니다. null은 "정보 없음"으로 유지합니다.
-    /// </summary>
-    /// <param name="joined">콤마로 이은 문자열.</param>
-    /// <returns>나눈 목록. 입력이 null이면 null.</returns>
-    internal static IReadOnlyList<string>? SplitList(string? joined) =>
-        joined?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
 
 /// <summary>
@@ -156,10 +149,11 @@ public sealed record VideoMetadataResponse(
     {
         VideoMetadata metadata = history.Metadata;
         return new(
-            history.RecordedDate, history.RunId, metadata.Title, metadata.ChannelId, metadata.ChannelTitle, metadata.PublishedAt, metadata.DurationSeconds,
-            VideoResponse.SplitList(metadata.Tags) ?? [], metadata.Description, metadata.CategoryId,
+            history.RecordedDate, history.RunId, metadata.Title, metadata.ChannelId, metadata.ChannelTitle,
+            metadata.PublishedAt, metadata.DurationSeconds,
+            metadata.GetTags(), metadata.Description, metadata.CategoryId,
             metadata.PrivacyStatus, metadata.Embeddable, metadata.MadeForKids,
-            VideoResponse.SplitList(metadata.RegionAllowed), VideoResponse.SplitList(metadata.RegionBlocked), metadata.IsAgeRestricted,
+            metadata.GetRegionAllowed(), metadata.GetRegionBlocked(), metadata.IsAgeRestricted,
             metadata.ScheduledStartAt, metadata.ActualStartAt, metadata.ActualEndAt);
     }
 }
@@ -195,7 +189,8 @@ public sealed record ChannelResponse(
     /// <param name="channel">채널 엔티티.</param>
     /// <returns>채널 응답.</returns>
     public static ChannelResponse From(Channel channel) => new(
-        channel.ChannelId, channel.Metadata.Title, channel.Metadata.Description, channel.Metadata.CustomUrl, channel.Metadata.PublishedAt,
+        channel.ChannelId, channel.Metadata.Title, channel.Metadata.Description,
+        channel.Metadata.CustomUrl, channel.Metadata.PublishedAt,
         channel.SubscriberCount, channel.HiddenSubscriberCount, channel.ViewCount, channel.VideoCount, channel.Status);
 }
 
@@ -246,7 +241,9 @@ public sealed record ChannelMetadataResponse(
     /// <param name="history">채널 메타데이터 이력 엔티티.</param>
     /// <returns>채널 메타데이터 이력 응답.</returns>
     public static ChannelMetadataResponse From(ChannelMetadataHistory history) =>
-        new(history.RecordedDate, history.RunId, history.Metadata.Title, history.Metadata.Description, history.Metadata.CustomUrl, history.Metadata.PublishedAt);
+        new(
+            history.RecordedDate, history.RunId,
+            history.Metadata.Title, history.Metadata.Description, history.Metadata.CustomUrl, history.Metadata.PublishedAt);
 }
 
 /// <summary>
@@ -265,14 +262,16 @@ public sealed record StatusHistoryResponse(
     /// </summary>
     /// <param name="history">영상 상태 이력 엔티티.</param>
     /// <returns>상태 이력 응답.</returns>
-    public static StatusHistoryResponse From(VideoStatusHistory history) => new(history.RecordedDate, history.Status, history.RunId);
+    public static StatusHistoryResponse From(VideoStatusHistory history) =>
+        new(history.RecordedDate, history.Status, history.RunId);
 
     /// <summary>
     /// 채널 상태 이력 엔티티를 응답으로 바꿉니다.
     /// </summary>
     /// <param name="history">채널 상태 이력 엔티티.</param>
     /// <returns>상태 이력 응답.</returns>
-    public static StatusHistoryResponse From(ChannelStatusHistory history) => new(history.RecordedDate, history.Status, history.RunId);
+    public static StatusHistoryResponse From(ChannelStatusHistory history) =>
+        new(history.RecordedDate, history.Status, history.RunId);
 }
 
 /// <summary>
