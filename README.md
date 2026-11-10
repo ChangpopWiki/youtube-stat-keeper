@@ -63,7 +63,7 @@ cd src/YoutubeStatKeeper.Service
 dotnet run -- --collect-now
 ```
 
-실패하거나 다른 수집이 실행 중이면 종료 코드 1로 끝납니다. 프로덕션 컨테이너에서는 전용 서비스 없이 `docker compose run --rm youtube-stat-keeper --collect-now`로 실행합니다.
+실패하거나 다른 수집이 실행 중이면 종료 코드 1로 끝납니다. 비정상 종료로 남은 실행 중 기록은 상주 서비스가 기동할 때 정리하므로, 그런 기록이 남아 있으면 서비스를 먼저 띄워야 즉시 수집이 됩니다. 프로덕션 컨테이너에서는 전용 서비스 없이 `docker compose run --rm youtube-stat-keeper --collect-now`로 실행합니다.
 
 오늘 이미 성공한 수집이 있어도 다시 수집합니다. 수집에 성공하면 이번 실행이 갱신하지 않은 오늘자 통계 행만 정리하고, 실패하면 오늘자 데이터는 그대로 둡니다. 모든 실행(성공·실패)은 `collection_runs` 테이블에 기록됩니다.
 

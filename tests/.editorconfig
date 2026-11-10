@@ -1,0 +1,5 @@
+# 테스트 프로젝트 전용 C# 설정
+# 테스트 메서드는 Method_Condition_Result 형식으로 이름을 지으므로, 테스트 클래스 파일에는 Async 접미사 규칙(IDE1006)을 적용하지 않습니다.
+# 테스트 클래스 안의 비동기 도우미 메서드는 손으로 Async를 붙입니다.
+[*Tests.cs]
+dotnet_naming_rule.async_methods_end_in_async.severity = none

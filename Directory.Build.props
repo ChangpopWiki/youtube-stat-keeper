@@ -9,4 +9,11 @@
     <ArtifactsPath Condition="'$(OS)' != 'Windows_NT'">$(MSBuildThisFileDirectory).artifacts/linux</ArtifactsPath>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- .editorconfig의 코드 스타일(IDE 규칙)을 빌드에서도 검사합니다. -->
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- 문서 주석 누락 경고(CS1591)를 켜려면 문서 파일을 만들어야 합니다. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
 </Project>

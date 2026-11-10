@@ -1,0 +1,88 @@
+# EditorConfig: 모든 언어의 공통 공백 설정과 C# 코드 스타일
+# C#은 `dotnet format`이 이 파일을 읽어 고칩니다.
+
+root = true
+
+# 공통
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+# 줄 길이 상한은 두지 않습니다(max_line_length를 정하지 않음).
+
+# 언어 표준 들여쓰기가 4칸인 언어
+[*.{cs,csx,py}]
+indent_size = 4
+
+# Markdown은 줄 끝 공백 두 칸이 줄바꿈이라 지우지 않습니다.
+[*.md]
+trim_trailing_whitespace = false
+
+# Windows 전용 스크립트
+[*.{cmd,bat}]
+end_of_line = crlf
+
+[*.cs]
+
+# var: 기본 타입은 명시, 우변에 타입이 보이면 var.
+# 그 밖의 경우는 변수명과 타입명이 맞는지로 사람이 판단하므로 알리지 않습니다.
+csharp_style_var_for_built_in_types = false:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+csharp_style_var_elsewhere = false:silent
+
+# this.는 이름이 겹치거나 대칭을 보일 때만 씁니다. 붙여도 알리지 않습니다.
+dotnet_style_qualification_for_field = false:silent
+dotnet_style_qualification_for_property = false:silent
+dotnet_style_qualification_for_method = false:silent
+dotnet_style_qualification_for_event = false:silent
+
+# 언어 기능을 쓸 수 있으면 씁니다.
+csharp_style_prefer_primary_constructors = true:suggestion
+# 삼항 대신 switch 식을 씁니다.
+csharp_style_prefer_switch_expression = true:suggestion
+
+# 연달은 빈 줄을 하나로 줄입니다(IDE2000). 빈 줄 하나와 원시 문자열 안은 그대로 둡니다.
+dotnet_style_allow_multiple_blank_lines_experimental = false:suggestion
+dotnet_diagnostic.IDE2000.severity = suggestion
+
+# 공개 API의 문서 주석 누락을 알립니다(프로젝트에 GenerateDocumentationFile이 켜져 있어야 함).
+dotnet_diagnostic.CS1591.severity = warning
+
+# 이름 규칙(IDE1006)을 빌드와 dotnet format에서 검사합니다.
+dotnet_diagnostic.IDE1006.severity = warning
+
+# 상수는 업스트림대로 PascalCase. 아래 private 필드 규칙보다 구체적이라 먼저 적용됩니다.
+dotnet_naming_rule.constants_pascal_case.symbols = constants
+dotnet_naming_rule.constants_pascal_case.style = pascal_case
+dotnet_naming_rule.constants_pascal_case.severity = warning
+dotnet_naming_symbols.constants.applicable_kinds = field
+dotnet_naming_symbols.constants.required_modifiers = const
+dotnet_naming_style.pascal_case.capitalization = pascal_case
+
+# static readonly 필드도 상수처럼 PascalCase. 아래 private 필드 규칙보다 먼저 적용됩니다.
+dotnet_naming_rule.static_readonly_pascal_case.symbols = static_readonly_fields
+dotnet_naming_rule.static_readonly_pascal_case.style = pascal_case
+dotnet_naming_rule.static_readonly_pascal_case.severity = warning
+dotnet_naming_symbols.static_readonly_fields.applicable_kinds = field
+dotnet_naming_symbols.static_readonly_fields.required_modifiers = static, readonly
+
+# private 필드는 접두사 없는 camelCase
+dotnet_naming_rule.private_fields_camel_case.symbols = private_fields
+dotnet_naming_rule.private_fields_camel_case.style = camel_case
+dotnet_naming_rule.private_fields_camel_case.severity = warning
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.camel_case.capitalization = camel_case
+
+# 비동기 메서드는 Async로 끝냅니다.
+# 컨트롤러 액션처럼 프레임워크가 이름을 쓰는 곳은 그 자리에서 IDE1006을 끕니다.
+dotnet_naming_rule.async_methods_end_in_async.symbols = async_methods
+dotnet_naming_rule.async_methods_end_in_async.style = end_in_async
+dotnet_naming_rule.async_methods_end_in_async.severity = warning
+dotnet_naming_symbols.async_methods.applicable_kinds = method
+dotnet_naming_symbols.async_methods.required_modifiers = async
+dotnet_naming_style.end_in_async.capitalization = pascal_case
+dotnet_naming_style.end_in_async.required_suffix = Async

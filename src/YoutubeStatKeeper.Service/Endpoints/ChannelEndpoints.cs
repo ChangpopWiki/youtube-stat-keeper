@@ -1,72 +1,117 @@
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using YoutubeStatKeeper.Core.Data;
+using YoutubeStatKeeper.Core.Models;
 
 namespace YoutubeStatKeeper.Service.Endpoints;
 
+/// <summary>
+/// /channels 아래의 채널 조회 API입니다.
+/// </summary>
 public static class ChannelEndpoints
 {
+    /// <summary>
+    /// 채널 조회 엔드포인트를 연결합니다.
+    /// </summary>
+    /// <param name="app">웹 앱.</param>
     public static void MapChannelEndpoints(this WebApplication app)
     {
-        var group = app.MapGroup("/channels");
+        RouteGroupBuilder group = app.MapGroup("/channels");
 
-        group.MapGet("/{channelId}", GetChannel);
-        group.MapGet("/{channelId}/history", GetChannelHistory);
-        group.MapGet("/{channelId}/metadata-history", GetChannelMetadataHistory);
-        group.MapGet("/{channelId}/status-history", GetChannelStatusHistory);
+        group.MapGet("/{channelId}", GetChannelAsync);
+        group.MapGet("/{channelId}/history", GetChannelHistoryAsync);
+        group.MapGet("/{channelId}/metadata-history", GetChannelMetadataHistoryAsync);
+        group.MapGet("/{channelId}/status-history", GetChannelStatusHistoryAsync);
     }
 
-    private static async Task<Results<Ok<ChannelResponse>, NotFound>> GetChannel(string channelId, AppDbContext db, CancellationToken ct)
+    /// <summary>
+    /// GET /channels/{channelId} 요청을 처리하며, 채널의 최신 정보를 돌려줍니다.
+    /// </summary>
+    /// <param name="channelId">채널 ID.</param>
+    /// <param name="dbContext">DB 컨텍스트.</param>
+    /// <param name="cancellationToken">요청 취소 토큰.</param>
+    /// <returns>채널 정보. 없으면 404.</returns>
+    private static async Task<Results<Ok<ChannelResponse>, NotFound>> GetChannelAsync(string channelId, AppDbContext dbContext, CancellationToken cancellationToken)
     {
-        var channel = await db.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.ChannelId == channelId, ct);
+        Channel? channel = await dbContext.Channels.AsNoTracking().FirstOrDefaultAsync(c => c.ChannelId == channelId, cancellationToken);
         return channel is null ? TypedResults.NotFound() : TypedResults.Ok(ChannelResponse.From(channel));
     }
 
-    private static async Task<Ok<List<ChannelStatsResponse>>> GetChannelHistory(
+    /// <summary>
+    /// GET /channels/{channelId}/history 요청을 처리하며, 일일 통계를 날짜 오름차순으로 돌려줍니다.
+    /// </summary>
+    /// <param name="channelId">채널 ID.</param>
+    /// <param name="from">시작 날짜(KST, 포함). 없으면 처음부터.</param>
+    /// <param name="to">끝 날짜(KST, 포함). 없으면 끝까지.</param>
+    /// <param name="dbContext">DB 컨텍스트.</param>
+    /// <param name="cancellationToken">요청 취소 토큰.</param>
+    /// <returns>일일 통계 목록.</returns>
+    private static async Task<Ok<List<ChannelStatsResponse>>> GetChannelHistoryAsync(
         string channelId,
         DateOnly? from,
         DateOnly? to,
-        AppDbContext db,
-        CancellationToken ct)
+        AppDbContext dbContext,
+        CancellationToken cancellationToken)
     {
-        var query = db.ChannelStatsDailies.AsNoTracking().Where(c => c.ChannelId == channelId);
+        // 채널의 통계를 고릅니다.
+        IQueryable<ChannelStatsDaily> query = dbContext.ChannelStatsDailies.AsNoTracking().Where(c => c.ChannelId == channelId);
 
+        // 날짜 범위가 있으면 좁힙니다.
         if (from.HasValue)
             query = query.Where(c => c.SnapshotDate >= from.Value);
         if (to.HasValue)
             query = query.Where(c => c.SnapshotDate <= to.Value);
 
-        var history = await query.OrderBy(c => c.SnapshotDate).ToListAsync(ct);
+        // 날짜순으로 읽어 응답으로 바꿉니다.
+        List<ChannelStatsDaily> history = await query.OrderBy(c => c.SnapshotDate).ToListAsync(cancellationToken);
         return TypedResults.Ok(history.Select(ChannelStatsResponse.From).ToList());
     }
 
-    private static async Task<Ok<List<ChannelMetadataResponse>>> GetChannelMetadataHistory(
+    /// <summary>
+    /// GET /channels/{channelId}/metadata-history 요청을 처리하며, 메타데이터 이력을 최신순으로 돌려줍니다.
+    /// </summary>
+    /// <param name="channelId">채널 ID.</param>
+    /// <param name="dbContext">DB 컨텍스트.</param>
+    /// <param name="cancellationToken">요청 취소 토큰.</param>
+    /// <returns>메타데이터 이력 목록.</returns>
+    private static async Task<Ok<List<ChannelMetadataResponse>>> GetChannelMetadataHistoryAsync(
         string channelId,
-        AppDbContext db,
-        CancellationToken ct)
+        AppDbContext dbContext,
+        CancellationToken cancellationToken)
     {
-        var history = await db.ChannelMetadataHistories
+        // 최신순으로 읽습니다.
+        List<ChannelMetadataHistory> history = await dbContext.ChannelMetadataHistories
             .AsNoTracking()
             .Where(c => c.ChannelId == channelId)
             .OrderByDescending(c => c.RecordedDate)
             .ThenByDescending(c => c.Id)
-            .ToListAsync(ct);
+            .ToListAsync(cancellationToken);
 
+        // 응답으로 바꿉니다.
         return TypedResults.Ok(history.Select(ChannelMetadataResponse.From).ToList());
     }
 
-    private static async Task<Ok<List<StatusHistoryResponse>>> GetChannelStatusHistory(
+    /// <summary>
+    /// GET /channels/{channelId}/status-history 요청을 처리하며, 상태 이력을 최신순으로 돌려줍니다.
+    /// </summary>
+    /// <param name="channelId">채널 ID.</param>
+    /// <param name="dbContext">DB 컨텍스트.</param>
+    /// <param name="cancellationToken">요청 취소 토큰.</param>
+    /// <returns>상태 이력 목록.</returns>
+    private static async Task<Ok<List<StatusHistoryResponse>>> GetChannelStatusHistoryAsync(
         string channelId,
-        AppDbContext db,
-        CancellationToken ct)
+        AppDbContext dbContext,
+        CancellationToken cancellationToken)
     {
-        var history = await db.ChannelStatusHistories
+        // 최신순으로 읽습니다.
+        List<ChannelStatusHistory> history = await dbContext.ChannelStatusHistories
             .AsNoTracking()
             .Where(c => c.ChannelId == channelId)
             .OrderByDescending(c => c.RecordedDate)
             .ThenByDescending(c => c.Id)
-            .ToListAsync(ct);
+            .ToListAsync(cancellationToken);
 
+        // 응답으로 바꿉니다.
         return TypedResults.Ok(history.Select(StatusHistoryResponse.From).ToList());
     }
 }

@@ -2,9 +2,34 @@ using YoutubeStatKeeper.Core.Models;
 
 namespace YoutubeStatKeeper.Service.Endpoints;
 
-// API 응답 계약. 엔티티를 직접 노출하지 않아 내부 컬럼·내비게이션이 계약에 섞이지 않게 한다.
-// 시각은 모두 UTC, 날짜(snapshotDate/recordedDate)는 KST 기준이다.
+// API 응답 계약. 엔티티를 직접 노출하지 않아 내부 컬럼·내비게이션이 계약에 섞이지 않게 합니다.
+// 시각은 모두 UTC, 날짜(snapshotDate/recordedDate)는 KST 기준입니다.
 
+/// <summary>
+/// GET /videos/{videoId}의 응답 본문인 영상 정보입니다.
+/// </summary>
+/// <param name="VideoId">영상 ID.</param>
+/// <param name="Title">영상 제목.</param>
+/// <param name="ChannelId">영상을 올린 채널 ID.</param>
+/// <param name="ChannelTitle">영상을 올린 채널 제목.</param>
+/// <param name="PublishedAt">게시한 UTC 시각.</param>
+/// <param name="DurationSeconds">영상 길이(초).</param>
+/// <param name="Tags">태그 목록. 없으면 빈 목록.</param>
+/// <param name="Description">영상 설명.</param>
+/// <param name="CategoryId">YouTube 카테고리 ID.</param>
+/// <param name="PrivacyStatus">공개 상태.</param>
+/// <param name="Embeddable">True면 다른 사이트에 삽입할 수 있고, false면 삽입할 수 없습니다.</param>
+/// <param name="MadeForKids">True면 아동용으로 지정된 영상이고, false면 아닙니다.</param>
+/// <param name="RegionAllowed">시청 허용 국가 코드. 정보가 없으면 null.</param>
+/// <param name="RegionBlocked">시청 차단 국가 코드. 정보가 없으면 null.</param>
+/// <param name="IsAgeRestricted">True면 연령 제한 영상이고, false면 아닙니다.</param>
+/// <param name="ScheduledStartAt">라이브 예정 시작 UTC 시각.</param>
+/// <param name="ActualStartAt">라이브 실제 시작 UTC 시각.</param>
+/// <param name="ActualEndAt">라이브 실제 종료 UTC 시각.</param>
+/// <param name="ViewCount">조회수.</param>
+/// <param name="LikeCount">좋아요 수.</param>
+/// <param name="CommentCount">댓글 수.</param>
+/// <param name="Status">수집 상태.</param>
 public sealed record VideoResponse(
     string VideoId,
     string Title,
@@ -29,23 +54,40 @@ public sealed record VideoResponse(
     long? CommentCount,
     CollectionStatus Status)
 {
-    public static VideoResponse From(Video v)
+    /// <summary>
+    /// 영상 엔티티를 응답으로 바꿉니다.
+    /// </summary>
+    /// <param name="video">영상 엔티티.</param>
+    /// <returns>영상 응답.</returns>
+    public static VideoResponse From(Video video)
     {
-        var m = v.Metadata;
+        VideoMetadata metadata = video.Metadata;
         return new(
-            v.VideoId, m.Title, m.ChannelId, m.ChannelTitle, m.PublishedAt, m.DurationSeconds,
-            SplitList(m.Tags) ?? [], m.Description, m.CategoryId,
-            m.PrivacyStatus, m.Embeddable, m.MadeForKids,
-            SplitList(m.RegionAllowed), SplitList(m.RegionBlocked), m.IsAgeRestricted,
-            m.ScheduledStartAt, m.ActualStartAt, m.ActualEndAt,
-            v.ViewCount, v.LikeCount, v.CommentCount, v.Status);
+            video.VideoId, metadata.Title, metadata.ChannelId, metadata.ChannelTitle, metadata.PublishedAt, metadata.DurationSeconds,
+            SplitList(metadata.Tags) ?? [], metadata.Description, metadata.CategoryId,
+            metadata.PrivacyStatus, metadata.Embeddable, metadata.MadeForKids,
+            SplitList(metadata.RegionAllowed), SplitList(metadata.RegionBlocked), metadata.IsAgeRestricted,
+            metadata.ScheduledStartAt, metadata.ActualStartAt, metadata.ActualEndAt,
+            video.ViewCount, video.LikeCount, video.CommentCount, video.Status);
     }
 
-    // 저장 형식(콤마 연결)을 배열로 되돌린다. null은 "정보 없음"으로 유지한다.
+    /// <summary>
+    /// 저장 형식(콤마 연결)을 목록으로 되돌립니다. null은 "정보 없음"으로 유지합니다.
+    /// </summary>
+    /// <param name="joined">콤마로 이은 문자열.</param>
+    /// <returns>나눈 목록. 입력이 null이면 null.</returns>
     internal static IReadOnlyList<string>? SplitList(string? joined) =>
         joined?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
 
+/// <summary>
+/// GET /videos/{videoId}/history의 항목인 영상 일일 통계입니다.
+/// </summary>
+/// <param name="SnapshotDate">스냅숏 날짜(KST).</param>
+/// <param name="ViewCount">조회수.</param>
+/// <param name="LikeCount">좋아요 수.</param>
+/// <param name="CommentCount">댓글 수.</param>
+/// <param name="RunId">이 행을 마지막으로 쓴 run의 ID.</param>
 public sealed record VideoStatsResponse(
     DateOnly SnapshotDate,
     long? ViewCount,
@@ -53,10 +95,37 @@ public sealed record VideoStatsResponse(
     long? CommentCount,
     int RunId)
 {
-    public static VideoStatsResponse From(VideoStatsDaily s) =>
-        new(s.SnapshotDate, s.ViewCount, s.LikeCount, s.CommentCount, s.RunId);
+    /// <summary>
+    /// 영상 일일 통계 엔티티를 응답으로 바꿉니다.
+    /// </summary>
+    /// <param name="stats">영상 일일 통계 엔티티.</param>
+    /// <returns>영상 일일 통계 응답.</returns>
+    public static VideoStatsResponse From(VideoStatsDaily stats) =>
+        new(stats.SnapshotDate, stats.ViewCount, stats.LikeCount, stats.CommentCount, stats.RunId);
 }
 
+/// <summary>
+/// GET /videos/{videoId}/metadata-history의 항목인 영상 메타데이터 이력입니다.
+/// </summary>
+/// <param name="RecordedDate">기록한 날짜(KST).</param>
+/// <param name="RunId">이 이력을 남긴 run의 ID.</param>
+/// <param name="Title">영상 제목.</param>
+/// <param name="ChannelId">영상을 올린 채널 ID.</param>
+/// <param name="ChannelTitle">영상을 올린 채널 제목.</param>
+/// <param name="PublishedAt">게시한 UTC 시각.</param>
+/// <param name="DurationSeconds">영상 길이(초).</param>
+/// <param name="Tags">태그 목록. 없으면 빈 목록.</param>
+/// <param name="Description">영상 설명.</param>
+/// <param name="CategoryId">YouTube 카테고리 ID.</param>
+/// <param name="PrivacyStatus">공개 상태.</param>
+/// <param name="Embeddable">True면 다른 사이트에 삽입할 수 있고, false면 삽입할 수 없습니다.</param>
+/// <param name="MadeForKids">True면 아동용으로 지정된 영상이고, false면 아닙니다.</param>
+/// <param name="RegionAllowed">시청 허용 국가 코드. 정보가 없으면 null.</param>
+/// <param name="RegionBlocked">시청 차단 국가 코드. 정보가 없으면 null.</param>
+/// <param name="IsAgeRestricted">True면 연령 제한 영상이고, false면 아닙니다.</param>
+/// <param name="ScheduledStartAt">라이브 예정 시작 UTC 시각.</param>
+/// <param name="ActualStartAt">라이브 실제 시작 UTC 시각.</param>
+/// <param name="ActualEndAt">라이브 실제 종료 UTC 시각.</param>
 public sealed record VideoMetadataResponse(
     DateOnly RecordedDate,
     int RunId,
@@ -78,18 +147,36 @@ public sealed record VideoMetadataResponse(
     DateTime? ActualStartAt,
     DateTime? ActualEndAt)
 {
-    public static VideoMetadataResponse From(VideoMetadataHistory h)
+    /// <summary>
+    /// 영상 메타데이터 이력 엔티티를 응답으로 바꿉니다.
+    /// </summary>
+    /// <param name="history">영상 메타데이터 이력 엔티티.</param>
+    /// <returns>영상 메타데이터 이력 응답.</returns>
+    public static VideoMetadataResponse From(VideoMetadataHistory history)
     {
-        var m = h.Metadata;
+        VideoMetadata metadata = history.Metadata;
         return new(
-            h.RecordedDate, h.RunId, m.Title, m.ChannelId, m.ChannelTitle, m.PublishedAt, m.DurationSeconds,
-            VideoResponse.SplitList(m.Tags) ?? [], m.Description, m.CategoryId,
-            m.PrivacyStatus, m.Embeddable, m.MadeForKids,
-            VideoResponse.SplitList(m.RegionAllowed), VideoResponse.SplitList(m.RegionBlocked), m.IsAgeRestricted,
-            m.ScheduledStartAt, m.ActualStartAt, m.ActualEndAt);
+            history.RecordedDate, history.RunId, metadata.Title, metadata.ChannelId, metadata.ChannelTitle, metadata.PublishedAt, metadata.DurationSeconds,
+            VideoResponse.SplitList(metadata.Tags) ?? [], metadata.Description, metadata.CategoryId,
+            metadata.PrivacyStatus, metadata.Embeddable, metadata.MadeForKids,
+            VideoResponse.SplitList(metadata.RegionAllowed), VideoResponse.SplitList(metadata.RegionBlocked), metadata.IsAgeRestricted,
+            metadata.ScheduledStartAt, metadata.ActualStartAt, metadata.ActualEndAt);
     }
 }
 
+/// <summary>
+/// GET /channels/{channelId}의 응답 본문인 채널 정보입니다.
+/// </summary>
+/// <param name="ChannelId">채널 ID.</param>
+/// <param name="Title">채널 제목.</param>
+/// <param name="Description">채널 설명.</param>
+/// <param name="CustomUrl">채널의 사용자 지정 URL(핸들).</param>
+/// <param name="PublishedAt">채널을 만든 UTC 시각.</param>
+/// <param name="SubscriberCount">구독자 수.</param>
+/// <param name="HiddenSubscriberCount">True면 구독자 수를 숨긴 채널이고, false면 공개한 채널입니다.</param>
+/// <param name="ViewCount">채널 전체 조회수.</param>
+/// <param name="VideoCount">채널에 올라온 영상 수.</param>
+/// <param name="Status">수집 상태.</param>
 public sealed record ChannelResponse(
     string ChannelId,
     string Title,
@@ -102,11 +189,24 @@ public sealed record ChannelResponse(
     long? VideoCount,
     CollectionStatus Status)
 {
-    public static ChannelResponse From(Channel c) => new(
-        c.ChannelId, c.Metadata.Title, c.Metadata.Description, c.Metadata.CustomUrl, c.Metadata.PublishedAt,
-        c.SubscriberCount, c.HiddenSubscriberCount, c.ViewCount, c.VideoCount, c.Status);
+    /// <summary>
+    /// 채널 엔티티를 응답으로 바꿉니다.
+    /// </summary>
+    /// <param name="channel">채널 엔티티.</param>
+    /// <returns>채널 응답.</returns>
+    public static ChannelResponse From(Channel channel) => new(
+        channel.ChannelId, channel.Metadata.Title, channel.Metadata.Description, channel.Metadata.CustomUrl, channel.Metadata.PublishedAt,
+        channel.SubscriberCount, channel.HiddenSubscriberCount, channel.ViewCount, channel.VideoCount, channel.Status);
 }
 
+/// <summary>
+/// GET /channels/{channelId}/history의 항목인 채널 일일 통계입니다.
+/// </summary>
+/// <param name="SnapshotDate">스냅숏 날짜(KST).</param>
+/// <param name="SubscriberCount">구독자 수.</param>
+/// <param name="ViewCount">채널 전체 조회수.</param>
+/// <param name="VideoCount">채널에 올라온 영상 수.</param>
+/// <param name="RunId">이 행을 마지막으로 쓴 run의 ID.</param>
 public sealed record ChannelStatsResponse(
     DateOnly SnapshotDate,
     long? SubscriberCount,
@@ -114,10 +214,24 @@ public sealed record ChannelStatsResponse(
     long? VideoCount,
     int RunId)
 {
-    public static ChannelStatsResponse From(ChannelStatsDaily s) =>
-        new(s.SnapshotDate, s.SubscriberCount, s.ViewCount, s.VideoCount, s.RunId);
+    /// <summary>
+    /// 채널 일일 통계 엔티티를 응답으로 바꿉니다.
+    /// </summary>
+    /// <param name="stats">채널 일일 통계 엔티티.</param>
+    /// <returns>채널 일일 통계 응답.</returns>
+    public static ChannelStatsResponse From(ChannelStatsDaily stats) =>
+        new(stats.SnapshotDate, stats.SubscriberCount, stats.ViewCount, stats.VideoCount, stats.RunId);
 }
 
+/// <summary>
+/// GET /channels/{channelId}/metadata-history의 항목인 채널 메타데이터 이력입니다.
+/// </summary>
+/// <param name="RecordedDate">기록한 날짜(KST).</param>
+/// <param name="RunId">이 이력을 남긴 run의 ID.</param>
+/// <param name="Title">채널 제목.</param>
+/// <param name="Description">채널 설명.</param>
+/// <param name="CustomUrl">채널의 사용자 지정 URL(핸들).</param>
+/// <param name="PublishedAt">채널을 만든 UTC 시각.</param>
 public sealed record ChannelMetadataResponse(
     DateOnly RecordedDate,
     int RunId,
@@ -126,19 +240,61 @@ public sealed record ChannelMetadataResponse(
     string? CustomUrl,
     DateTime? PublishedAt)
 {
-    public static ChannelMetadataResponse From(ChannelMetadataHistory h) =>
-        new(h.RecordedDate, h.RunId, h.Metadata.Title, h.Metadata.Description, h.Metadata.CustomUrl, h.Metadata.PublishedAt);
+    /// <summary>
+    /// 채널 메타데이터 이력 엔티티를 응답으로 바꿉니다.
+    /// </summary>
+    /// <param name="history">채널 메타데이터 이력 엔티티.</param>
+    /// <returns>채널 메타데이터 이력 응답.</returns>
+    public static ChannelMetadataResponse From(ChannelMetadataHistory history) =>
+        new(history.RecordedDate, history.RunId, history.Metadata.Title, history.Metadata.Description, history.Metadata.CustomUrl, history.Metadata.PublishedAt);
 }
 
+/// <summary>
+/// 영상·채널 상태 이력 API의 항목인 상태 이력입니다.
+/// </summary>
+/// <param name="RecordedDate">기록한 날짜(KST).</param>
+/// <param name="Status">바뀐 뒤의 수집 상태.</param>
+/// <param name="RunId">이 이력을 남긴 run의 ID.</param>
 public sealed record StatusHistoryResponse(
     DateOnly RecordedDate,
     CollectionStatus Status,
     int RunId)
 {
-    public static StatusHistoryResponse From(VideoStatusHistory h) => new(h.RecordedDate, h.Status, h.RunId);
-    public static StatusHistoryResponse From(ChannelStatusHistory h) => new(h.RecordedDate, h.Status, h.RunId);
+    /// <summary>
+    /// 영상 상태 이력 엔티티를 응답으로 바꿉니다.
+    /// </summary>
+    /// <param name="history">영상 상태 이력 엔티티.</param>
+    /// <returns>상태 이력 응답.</returns>
+    public static StatusHistoryResponse From(VideoStatusHistory history) => new(history.RecordedDate, history.Status, history.RunId);
+
+    /// <summary>
+    /// 채널 상태 이력 엔티티를 응답으로 바꿉니다.
+    /// </summary>
+    /// <param name="history">채널 상태 이력 엔티티.</param>
+    /// <returns>상태 이력 응답.</returns>
+    public static StatusHistoryResponse From(ChannelStatusHistory history) => new(history.RecordedDate, history.Status, history.RunId);
 }
 
+/// <summary>
+/// GET /collection-runs의 항목인 수집 run 정보입니다.
+/// </summary>
+/// <param name="Id">run ID.</param>
+/// <param name="SnapshotDate">이 run이 기록하는 스냅숏 날짜(KST).</param>
+/// <param name="Trigger">run을 시작한 계기.</param>
+/// <param name="Status">run의 진행 상태.</param>
+/// <param name="StartedAt">시작한 UTC 시각.</param>
+/// <param name="FinishedAt">끝난 UTC 시각. 실행 중이면 null.</param>
+/// <param name="Error">실패나 중단 사유.</param>
+/// <param name="SourceCount">소스가 준 영상 ID 수. 소스 조회 전에 실패하면 null.</param>
+/// <param name="VideoCount">API가 반환한 영상 수.</param>
+/// <param name="NewVideoCount">새로 추가한 영상 수.</param>
+/// <param name="VideoMetadataChangeCount">메타데이터가 바뀐 영상 수.</param>
+/// <param name="ChannelCount">반환된 영상이 참조하는 채널 수.</param>
+/// <param name="NewChannelCount">새로 추가한 채널 수.</param>
+/// <param name="ChannelMetadataChangeCount">메타데이터가 바뀐 채널 수.</param>
+/// <param name="UnavailableTransitionCount">이용 불가로 바뀐 영상과 채널 수의 합.</param>
+/// <param name="UntrackedTransitionCount">추적 제외로 바뀐 영상과 채널 수의 합.</param>
+/// <param name="QuotaUnits">이 run이 쓴 YouTube API 쿼터 유닛.</param>
 public sealed record CollectionRunResponse(
     int Id,
     DateOnly SnapshotDate,
@@ -158,9 +314,14 @@ public sealed record CollectionRunResponse(
     int UntrackedTransitionCount,
     int QuotaUnits)
 {
-    public static CollectionRunResponse From(CollectionRun r) => new(
-        r.Id, r.SnapshotDate, r.Trigger, r.Status, r.StartedAt, r.FinishedAt, r.Error, r.SourceCount,
-        r.VideoCount, r.NewVideoCount, r.VideoMetadataChangeCount,
-        r.ChannelCount, r.NewChannelCount, r.ChannelMetadataChangeCount,
-        r.UnavailableTransitionCount, r.UntrackedTransitionCount, r.QuotaUnits);
+    /// <summary>
+    /// 수집 run 엔티티를 응답으로 바꿉니다.
+    /// </summary>
+    /// <param name="run">수집 run 엔티티.</param>
+    /// <returns>수집 run 응답.</returns>
+    public static CollectionRunResponse From(CollectionRun run) => new(
+        run.Id, run.SnapshotDate, run.Trigger, run.Status, run.StartedAt, run.FinishedAt, run.Error, run.SourceCount,
+        run.VideoCount, run.NewVideoCount, run.VideoMetadataChangeCount,
+        run.ChannelCount, run.NewChannelCount, run.ChannelMetadataChangeCount,
+        run.UnavailableTransitionCount, run.UntrackedTransitionCount, run.QuotaUnits);
 }
