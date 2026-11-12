@@ -7,13 +7,12 @@ WORKDIR /src
 
 # 프로젝트 정의만 먼저 복사해 restore 레이어를 소스 변경과 분리한다.
 COPY global.json Directory.Build.props Directory.Packages.props ./
-COPY src/YoutubeStatKeeper.Core/YoutubeStatKeeper.Core.csproj src/YoutubeStatKeeper.Core/
-COPY src/YoutubeStatKeeper.Service/YoutubeStatKeeper.Service.csproj src/YoutubeStatKeeper.Service/
+COPY src/YoutubeStatKeeper.Service.csproj src/
 # 런타임 이미지가 Alpine이므로 musl RID로 복원한다(SQLite 네이티브 라이브러리가 RID별로 다르다).
-RUN dotnet restore src/YoutubeStatKeeper.Service --os linux-musl -a $TARGETARCH
+RUN dotnet restore src --os linux-musl -a $TARGETARCH
 
 COPY src/ src/
-RUN dotnet publish src/YoutubeStatKeeper.Service -c Release --os linux-musl -a $TARGETARCH \
+RUN dotnet publish src -c Release --os linux-musl -a $TARGETARCH \
         --self-contained false --no-restore -o /out/app \
     && mkdir -p /out/data
 

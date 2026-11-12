@@ -30,7 +30,7 @@ services:
     build:
       dockerfile: Dockerfile.dev
     profiles: ["ops"]
-    entrypoint: dotnet run --project src/YoutubeStatKeeper.Service --no-launch-profile --artifacts-path /artifacts --
+    entrypoint: dotnet run --project src --no-launch-profile --artifacts-path /artifacts --
     command: ["--collect-now"]
     environment:
       - ASPNETCORE_ENVIRONMENT=Development

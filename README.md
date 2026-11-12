@@ -31,7 +31,7 @@ docker compose up -d
 ### dotnet CLI 직접 실행
 
 ```bash
-cd src/YoutubeStatKeeper.Service
+cd src
 dotnet run
 ```
 
@@ -43,7 +43,7 @@ dotnet run
 
 ```bash
 dotnet tool restore
-dotnet ef migrations add <이름> --project src/YoutubeStatKeeper.Core --startup-project src/YoutubeStatKeeper.Core --output-dir Data/Migrations
+dotnet ef migrations add <이름> --project src --output-dir Data/Migrations
 ```
 
 마이그레이션은 다음 기동 시 자동 적용됩니다.
@@ -59,15 +59,17 @@ docker compose up collect-now
 `dotnet` CLI로 직접 실행할 때는:
 
 ```bash
-cd src/YoutubeStatKeeper.Service
+cd src
 dotnet run -- --collect-now
 ```
 
 실패하거나 다른 수집이 실행 중이면 종료 코드 1로 끝납니다. 비정상 종료로 남은 실행 중 기록은 상주 서비스가 기동할 때 정리하므로, 그런 기록이 남아 있으면 서비스를 먼저 띄워야 즉시 수집이 됩니다. 프로덕션 컨테이너에서는 전용 서비스 없이 `docker compose run --rm youtube-stat-keeper --collect-now`로 실행합니다.
 
-오늘 이미 성공한 수집이 있어도 다시 수집합니다. 수집에 성공하면 이번 실행이 갱신하지 않은 오늘자 통계 행만 정리하고, 실패하면 오늘자 데이터는 그대로 둡니다. 모든 실행(성공·실패)은 `collection_runs` 테이블에 기록됩니다.
+오늘 이미 성공한 수집이 있어도 다시 수집합니다. 수집에 성공하면 이번에 반환되지 않은 대상의 오늘자 통계 행만 정리하고, 실패하면 오늘자 데이터는 그대로 둡니다. 모든 실행(성공·실패)은 `collection_runs` 테이블에 기록됩니다.
 
 ## 설정
+
+설정은 기동할 때 검증하며, 필수 값이 비었거나 형식이 틀리면 기동하지 않습니다.
 
 | 키 | 설명 | 기본값 |
 |----|------|--------|
@@ -78,7 +80,7 @@ dotnet run -- --collect-now
 | `Collection:RetryInterval` | 실패 후 같은 날 재시도 간격 | `"01:00:00"` |
 | `Collection:MaxRunsPerDay` | 하루 최대 자동 실행 횟수 | `4` |
 | `Collection:SourceShrinkThreshold` | 직전 성공 대비 소스 ID 수·반환 영상 수가 이 비율 미만이면 수집 중단 | `0.5` |
-| `ConnectionStrings:Default` | SQLite 연결 문자열 | `"Data Source=data/youtube-stat-keeper.db"` |
+| `ConnectionStrings:Default` | SQLite 연결 문자열(상대 경로는 ContentRoot 기준) | `"Data Source=data/youtube-stat-keeper.db"` |
 
 ### VideoSource 동작
 
@@ -131,39 +133,82 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 | `GET /videos/{videoId}` | 영상 현재 상태 (정적 + 최신 통계) |
 | `GET /videos/{videoId}/history?from=&to=` | 일별 통계 시계열 |
 | `GET /videos/{videoId}/metadata-history` | 정적 필드 변경 이력 |
-| `GET /videos/{videoId}/status-history` | 수집 상태 전이 이력 |
+| `GET /videos/{videoId}/status-history` | 추적 상태 전이 이력 |
 | `GET /channels/{channelId}` | 채널 현재 상태 |
 | `GET /channels/{channelId}/history?from=&to=` | 채널 일별 통계 시계열 |
 | `GET /channels/{channelId}/metadata-history` | 채널 정적 필드 변경 이력 |
-| `GET /channels/{channelId}/status-history` | 채널 수집 상태 전이 이력 |
+| `GET /channels/{channelId}/status-history` | 채널 추적 상태 전이 이력 |
 | `GET /collection-runs?limit=` | 최근 수집 실행 기록 (기본 30, 최대 365) |
 | `GET /health` | 마지막 성공 수집이 스케줄을 따라오고 있으면 200, 아니면 503 |
 
 - `from`, `to` 파라미터는 `yyyy-MM-dd` 형식 (선택).
 - 시각(`publishedAt`, `startedAt` 등)은 UTC(ISO 8601, `Z`), 날짜(`snapshotDate`, `recordedDate`)는 KST 기준.
-- 수집 상태 `status`: `Available` | `Unavailable` | `Untracked`.
+- 추적 상태 `status`: `Available` | `Unavailable` | `Untracked`.
 - 이력·통계 항목의 `runId`는 `/collection-runs`의 `id`와 대응한다.
 
 ## 프로젝트 구조
 
+코드와 문서에서 쓰는 용어는 [용어집](docs/GLOSSARY.md)에 정리되어 있습니다.
+
 ```
-src/
-├── YoutubeStatKeeper.Core/       # 도메인 로직
-│   ├── Models/                   # EF Core 엔티티
-│   ├── Data/                     # AppDbContext, EF Core 마이그레이션
-│   ├── YouTube/                  # YouTube API 클라이언트
-│   └── VideoSource/              # Video ID Source
-└── YoutubeStatKeeper.Service/    # ASP.NET Core 앱
-    ├── Endpoints/                # Minimal API 엔드포인트
-    └── Workers/                  # BackgroundService + 스케줄
-        └── Collection/           # 수집 파이프라인 (Fetcher → Validator → Applier/Writer, 재시도)
+src/                # ASP.NET Core 앱 하나(YoutubeStatKeeper.Service.csproj)
+├── Models/         # EF Core 엔티티
+├── Data/           # AppDbContext, EF Core 마이그레이션
+├── YouTube/        # YouTube API 클라이언트
+├── VideoSource/    # 영상 ID 소스(cargo, text)
+├── Pipeline/       # run 하나의 수집 (RunPipeline: Fetcher → SourceGuard → Applier, RunStore)
+├── Scheduling/     # 실행 시점 규칙(RunSchedule)과 /health 판정(RunHealth)
+├── Workers/        # 상주 스케줄러(RunScheduler, BackgroundService)
+└── Endpoints/      # Minimal API 엔드포인트
+tests/              # 테스트 프로젝트 하나(YoutubeStatKeeper.Tests.csproj), src와 같은 폴더 구성
 ```
+
+수집 흐름은 다음 순서로 읽으면 따라가기 쉽습니다.
+
+1. `Program.cs`, `AppStartup.cs` — 상주 서비스와 즉시 수집(`--collect-now`)의 진입점
+2. `Workers/RunScheduler.cs`, `Scheduling/RunSchedule.cs` — 언제 run을 시작하는가
+3. `Pipeline/RunPipeline.cs` — run 하나의 전체 흐름
+4. `Pipeline/Fetcher.cs`, `Pipeline/SourceGuard.cs`, `Pipeline/Applier.cs` — 각 단계
+5. `Pipeline/TrackedWriter.cs` — 영상·채널 반영 규칙
+6. `Pipeline/RunStore.cs` — run 기록과 상태 전이
 
 ## 동작 방식
 
-1. `BackgroundService`가 설정된 시각(KST) 이후, 오늘 성공한 수집이 없으면 수집을 시작 (실패 시 `RetryInterval` 간격으로 하루 `MaxRunsPerDay`회까지 재시도)
-2. **Fetch**: Video ID Source에서 추적 대상 ID 목록을 조회하고 YouTube API로 영상/채널 데이터 수집 (50개 단위 배치)
-3. **Validate**: [소스 이상 가드](#소스-이상-가드)에 걸리면 데이터를 건드리지 않고 `Aborted`로 종료
-4. **Apply**: 수집 결과를 단일 트랜잭션으로 반영 — 정적 필드 변경 시 metadata_history에 스냅샷 append, 통계는 `videos`/`channels` 갱신 + `*_stats_daily`에 일별 기록
-5. 모든 실행은 `collection_runs`에 기록 (동시에 하나만 실행 가능)
-6. 비공개/삭제된 영상은 `status=Unavailable`, 소스에서 빠진 영상은 `status=Untracked` 처리, 기존 데이터 유지
+상주 서비스의 스케줄러와 즉시 수집이 같은 파이프라인으로 run을 하나씩 실행합니다. 동시에 실행 중인 run은 하나뿐입니다.
+
+```mermaid
+flowchart TD
+    S["상주 서비스 · RunScheduler<br/>RunSchedule로 실행 시점 판단"] -->|Scheduled| P
+    C["즉시 수집 · --collect-now"] -->|Manual| P
+    P["RunPipeline"] --> ST["run 시작 · RunStore.StartAsync<br/>Running으로 기록"]
+    ST -->|다른 run이 Running| X["시작하지 않음<br/>RunAlreadyRunningException"]
+    ST --> F["Fetch · Fetcher<br/>소스에서 영상 ID를 읽어 정규화<br/>videos.list → channels.list<br/>요청당 ID 50개, 요청마다 최대 3회 재시도"]
+    F --> R[/"수집 결과 · FetchResult<br/>소스 ID, 영상·채널 DTO"/]
+    R --> G{"Guard · SourceGuard<br/>직전 성공 run보다<br/>크게 줄었나요?"}
+    G -->|예| AB["Aborted · RunStore.AbortAsync<br/>DB에 반영하지 않음"]
+    G -->|아니요| A["Apply · Applier · 트랜잭션 하나<br/>UpsertAsync: 현재 상태, 메타데이터 이력, 오늘자 통계<br/>ApplyStatusesAsync: 추적 상태, 상태 이력"]
+    A --> SU["Succeeded · RunStore.SucceedAsync<br/>커밋"]
+    F -. 예외 .-> FA["Failed · RunStore.FailAsync<br/>반영 전체 롤백"]
+    A -. 예외 .-> FA
+```
+
+- **Fetch**는 네트워크만 쓰고 DB에는 쓰지 않습니다. 재시도가 모두 실패하면 일부만 반영하지 않고 run 전체가 Failed로 끝납니다.
+- **Guard**는 [소스 이상 가드](#소스-이상-가드)입니다. 소스나 API 응답이 비정상적으로 줄었으면 아무것도 반영하지 않습니다.
+- **Apply**는 DB만 쓰고 트랜잭션 하나로 처리합니다. 소스에 있고 API 응답에 있는 대상은 `Available`, 소스에 있지만 응답에 없는 대상은 `Unavailable`, 소스에서 빠진 대상은 `Untracked`가 됩니다. 상태가 바뀌어도 기존 데이터는 지우지 않습니다.
+- 예약 run이 Failed나 Aborted로 끝나면 스케줄러가 `RetryInterval` 뒤에 같은 날 다시 시도하며, 하루 `MaxRunsPerDay`회까지 자동으로 실행합니다.
+
+run 하나의 상태는 다음과 같이 바뀝니다. 모든 run은 `collection_runs`에 남습니다.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Running: StartAsync
+    Running --> Succeeded: Apply 성공
+    Running --> Aborted: 소스 이상 가드
+    Running --> Failed: 예외
+    Running --> Failed: 비정상 종료 후 상주 서비스가 기동하며 정리
+    Succeeded --> [*]
+    Aborted --> [*]
+    Failed --> [*]
+```
+
+종료는 그 run이 아직 `Running`일 때만 기록됩니다. 수집 도중 다른 프로세스가 run을 Failed로 정리했다면, 그 run의 반영은 롤백되고 결과를 덮어쓰지 않습니다. 설계 근거는 [PLAN.md](PLAN.md)의 수집 설계에 있습니다.

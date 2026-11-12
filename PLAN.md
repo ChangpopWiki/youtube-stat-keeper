@@ -20,7 +20,7 @@
   - 응답에 `error` 키가 있거나 페이징 상한을 넘으면 실패로 처리한다. 목록을 조용히 자르지 않는다.
 - **text** — 본문을 `,`/줄바꿈으로 분할.
 
-두 구현 모두 결과를 중복 제거하고 ID 형식(`^[A-Za-z0-9_-]{11}$`)을 검증한다. 형식 불일치 항목은 경고 후 제외한다(소량의 오타가 수집 전체를 막지 않도록). 에러 페이지 본문 같은 대량 불량은 §4의 소스 이상 가드가 잡는다.
+소스가 준 ID는 Fetch 단계에서 중복을 제거하고 형식(`^[A-Za-z0-9_-]{11}$`)을 검증한다. 형식 불일치 항목은 경고 후 제외한다(소량의 오타가 수집 전체를 막지 않도록). 에러 페이지 본문 같은 대량 불량은 §4의 소스 이상 가드가 잡는다.
 
 추적할 channel_id는 별도 소스 없이, 매일 수집한 video의 channel_id 집합에서 자동 파생한다.
 
@@ -59,18 +59,18 @@
 
 ### `videos` — 영상의 현재 상태 (정적 + 최신 동적)
 
-§2 표의 정적 필드와 최신 통계, 수집 상태 `status`(Available | Unavailable | Untracked)를 가진다. "이 영상 지금 어떤 상태인가"에 대한 단일 진입점.
+§2 표의 정적 필드와 최신 통계, 추적 상태 `status`(Available | Unavailable | Untracked)를 가진다. "이 영상 지금 어떤 상태인가"에 대한 단일 진입점.
 불변식: `status` = 해당 영상 `video_status_history`의 마지막 값. 이용 불가/추적 제외 시 통계는 마지막 공개 상태를 그대로 유지한다.
 
 ### `video_metadata_history` — 정적 필드 변경 스냅샷
 
 정적 필드 중 하나라도 바뀌면, `videos`의 정적 필드 전체를 복제한 행 + `recorded_date`(KST) + `run_id`를 append. 필드 단위가 아니라 스냅샷 단위로 관리하여 특정 시점의 전체 상태를 한 번의 조회로 복원 가능하게 한다.
 
-### `video_status_history` — 수집 상태 전이 로그 (append-only)
+### `video_status_history` — 추적 상태 전이 로그 (append-only)
 
 `status` + `recorded_date` + `run_id`. 전이가 감지된 날에만 append. 이용 불가 시점에는 기록할 메타데이터가 없고, 메타데이터 이력에 섞으면 "메타데이터가 언제 바뀌었나" 조회가 오염되므로 분리한다.
 
-상태 판정 우선순위: 이번 소스 목록에 없음 → Untracked / 목록에 있으나 API가 반환하지 않음 → Unavailable / 그 외 → Available.
+상태 판정: 이번 소스 목록에 없음 → Untracked / 목록에 있으나 API가 반환하지 않음 → Unavailable / 목록에 있고 반환됨 → Available. 세 조건은 겹치지 않는다.
 현재 `status`와 다를 때만 append하므로 같은 날 재실행은 중복 행을 만들지 않는다.
 
 ### `video_stats_daily` — 통계 시계열 (append-only)
@@ -90,25 +90,26 @@ video_id + snapshot_date를 키로 view/like/comment count를 기록하고, 그 
 - run이 `Failed`/`Aborted`로 끝나면 같은 KST 날짜 안에서 `Collection:RetryInterval` 간격으로, 하루 `Collection:MaxRunsPerDay`회까지 재시도한다.
 - `--collect-now`(trigger=Manual)는 오늘 성공 여부와 무관하게 1회 실행 후 종료한다.
 
-### 파이프라인: Fetch → Validate → Apply
+### 파이프라인: Fetch → Guard → Apply
 
 1. **Fetch** — 네트워크만, DB 쓰기 없음
    - 소스에서 추적 대상 ID 목록 조회
    - 50개 단위 `videos.list` → 응답의 channel_id 집합으로 50개 단위 `channels.list`
-   - 청크 단위 재시도(최대 3회, 지수 백오프). 소진되면 run 전체를 `Failed`로 끝낸다. 실패 청크를 건너뛰면 그 영상들이 Unavailable로 잘못 기록되므로 부분 진행은 하지 않는다.
-   - 결과는 메모리 스냅샷(소스 ID 목록 + 영상/채널 DTO).
-2. **Validate** — 소스 이상 가드. 다음이면 run을 `Aborted`로 끝내고 데이터는 건드리지 않는다.
+   - 요청 단위 재시도(최대 3회, 지수 백오프). 소진되면 run 전체를 `Failed`로 끝낸다. 실패한 요청을 건너뛰면 그 영상들이 Unavailable로 잘못 기록되므로 부분 진행은 하지 않는다.
+   - 결과는 메모리의 수집 결과(`FetchResult`: 소스 ID 목록 + 영상/채널 DTO).
+2. **Guard** — 소스 이상 가드(`SourceGuard`). 다음이면 run을 `Aborted`로 끝내고 데이터는 건드리지 않는다.
    - 소스 ID가 0개
    - 직전 `Succeeded` run의 소스 ID 수 대비 `Collection:SourceShrinkThreshold` 미만으로 감소
    - 직전 `Succeeded` run 대비 API가 반환한 영상 수가 같은 비율 미만으로 감소(대량 Unavailable 방지)
    - 의도적인 대량 제외는 `--collect-now --allow-shrink`로 1회 우회한다.
 3. **Apply** — DB만, 네트워크 없음, 단일 트랜잭션
-   - 스냅샷과 기존 행을 비교해 영상 → 채널 순으로 반영: 정적 필드 변경 시 metadata_history append, 통계는 현재 상태 갱신 + `*_stats_daily` upsert, 상태 판정 결과가 현재 `status`와 다르면 status_history append
-   - 오늘자 `*_stats_daily` 중 이번 run이 쓰지 않은 행(소스에서 빠졌거나 조회 실패한 항목)을 삭제 — 같은 날 재실행 시에만 발생
+   - 수집 결과와 기존 행을 비교해 영상 → 채널 순으로 반영: 정적 필드 변경 시 metadata_history append, 통계는 현재 상태 갱신 + `*_stats_daily` upsert, 상태 판정 결과가 현재 `status`와 다르면 status_history append
+   - 오늘자 `*_stats_daily` 중 이번에 반환되지 않은 항목(소스에서 빠졌거나 조회 실패한 항목)의 행을 삭제 — 같은 날 재실행 시에만 발생
+   - 반영과 상태 적용은 서로의 결과에 기대지 않으므로 호출 순서에 무관하다. 모든 쓰기는 마지막에 한 번 저장한다.
    - run을 `Succeeded`로 갱신
-   - 기존 행은 청크 단위로 미리 읽어 항목별 조회(N+1)를 피한다.
+   - 기존 행은 묶음 단위로 미리 읽어 항목별 조회(N+1)를 피한다.
 
-Apply는 입력(스냅샷 + DB)에 대해 결정적이므로 네트워크 없이 테스트한다. 실패 시 트랜잭션 전체가 롤백되어 다음 run이 전이를 다시 감지한다.
+Apply는 입력(수집 결과 + DB)에 대해 결정적이므로 네트워크 없이 테스트한다. 실패 시 트랜잭션 전체가 롤백되어 다음 run이 전이를 다시 감지한다.
 
 ## 5. API 설계
 
@@ -121,17 +122,14 @@ Apply는 입력(스냅샷 + DB)에 대해 결정적이므로 네트워크 없이
 
 ### 엔드포인트
 
-- `GET /videos/{videoId}` — 현재 상태(정적 + 최신 통계)
-- `GET /videos/{videoId}/history?from=&to=` — 통계 시계열
-- `GET /videos/{videoId}/metadata-history` — 정적 필드 변경 스냅샷
-- `GET /videos/{videoId}/status-history` — 수집 상태 전이 이력
-- `GET /channels/{channelId}` (+ 동일한 `/history`, `/metadata-history`, `/status-history`)
-- `GET /collection-runs` — 최근 수집 실행 기록
-- `GET /health` — 가장 최근에 지난 예정 시각의 날짜에 대해 `Succeeded` run이 있는지. 정상 200, 아니면 503
-  - 예정 시각 뒤 재시도 기간(`RetryInterval` × `MaxRunsPerDay`) 동안은, 그 날짜의 수집이 성공할 기회가 남아 있으면 전날 성공까지 허용한다. 기회가 남았다는 것은 그 날짜의 run이 실행 중이거나, 날짜가 지나지 않았고 자동 실행 횟수가 남았다는 뜻이다.
-  - 재시도 기간은 스케줄러나 run이 멈춘 경우에도 끝내 503이 되게 하는 상한이다. 각 run이 걸리는 시간을 감안해 간격 한 번만큼 여유를 둔다.
+영상·채널마다 현재 상태, 통계 시계열, 메타데이터 이력, 상태 이력을 따로 노출하고, run 기록과 상태 점검을 더한다. 경로와 파라미터는 [README](README.md#api-엔드포인트)의 표를 따른다.
 
-수집 상태 값 집합(계약): `Available` | `Unavailable` | `Untracked`. DB에는 문자열로 저장되며, enum 멤버 rename은 저장 데이터 변경이므로 값 변경 시 마이그레이션이 필요하다.
+`GET /health`는 가장 최근에 지난 예정 시각의 날짜에 대해 `Succeeded` run이 있는지 본다. 정상 200, 아니면 503.
+
+- 예정 시각 뒤 재시도 기간(`RetryInterval` × `MaxRunsPerDay`) 동안은, 그 날짜의 수집이 성공할 기회가 남아 있으면 전날 성공까지 허용한다. 기회가 남았다는 것은 그 날짜의 run이 실행 중이거나, 날짜가 지나지 않았고 자동 실행 횟수가 남았다는 뜻이다.
+- 재시도 기간은 스케줄러나 run이 멈춘 경우에도 끝내 503이 되게 하는 상한이다. 각 run이 걸리는 시간을 감안해 간격 한 번만큼 여유를 둔다.
+
+추적 상태 값 집합(계약): `Available` | `Unavailable` | `Untracked`. DB에는 문자열로 저장되며, enum 멤버 rename은 저장 데이터 변경이므로 값 변경 시 마이그레이션이 필요하다.
 
 ### 보류
 
@@ -139,23 +137,16 @@ Apply는 입력(스냅샷 + DB)에 대해 결정적이므로 네트워크 없이
 
 ## 6. 설정
 
-Options 패턴 + `ValidateOnStart`. 필수 값이 비어 있거나 형식이 틀리면 기동 시점에 실패한다.
-
-| 키 | 설명 | 기본값 |
-|---|---|---|
-| `YouTube:ApiKey` | YouTube Data API 키 | (필수) |
-| `VideoSource:Type` | `cargo` \| `text` | (필수) |
-| `VideoSource:Url` | 소스 URL | (필수) |
-| `Collection:TimeKst` | 일일 수집 시각, `HH:mm` | `00:00` |
-| `Collection:RetryInterval` | 실패 시 같은 날 재시도 간격 | `01:00:00` |
-| `Collection:MaxRunsPerDay` | 하루 최대 자동 실행 횟수 | `4` |
-| `Collection:SourceShrinkThreshold` | 직전 성공 대비 소스 ID 수·반환 영상 수의 허용 하한 | `0.5` |
-| `ConnectionStrings:Default` | SQLite 연결 문자열(상대 경로는 ContentRoot 기준) | `Data Source=data/youtube-stat-keeper.db` |
+Options 패턴 + `ValidateOnStart`. 필수 값이 비어 있거나 형식이 틀리면 기동 시점에 실패한다. 키와 기본값은 [README](README.md#설정)의 표를 따른다.
 
 ## 7. 프로젝트 구조 (C# / .NET)
 
-- **Core** — DB 모델, EF Core DbContext(SQLite) + 마이그레이션, YouTube API 클라이언트 래퍼, Video ID Source
-- **Service** — ASP.NET Core 앱 하나. `BackgroundService` 스케줄러 + 수집 파이프라인(Fetch/Validate/Apply) + Minimal API.
+ASP.NET Core 앱 하나(**Service** 프로젝트)이며 `src/` 바로 아래에 둔다. 역할은 폴더와 네임스페이스로 나눈다. 배포물과 소비자가 하나뿐이므로 어셈블리를 나누지 않는다.
+
+- **Models / Data** — DB 모델, EF Core DbContext(SQLite) + 마이그레이션
+- **YouTube / VideoSource** — YouTube API 클라이언트 래퍼, Video ID Source
+- **Pipeline / Scheduling / Workers** — 수집 파이프라인(Fetch/Guard/Apply), 실행 시점 규칙, `BackgroundService` 스케줄러
+- **Endpoints** — Minimal API
 
 스키마는 EF Core Migrations로 관리하고 기동 시 적용한다.
 
