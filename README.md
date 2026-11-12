@@ -10,7 +10,7 @@
 
 ## 기술 스택
 
-- .NET 10, ASP.NET Core Minimal API
+- .NET 11, ASP.NET Core Minimal API
 - EF Core + SQLite (WAL 모드)
 - YouTube Data API v3
 - Docker (Alpine 기반)
