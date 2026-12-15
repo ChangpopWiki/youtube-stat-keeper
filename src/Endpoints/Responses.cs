@@ -324,3 +324,46 @@ public sealed record RunResponse(
         run.ChannelCount, run.NewChannelCount, run.ChannelMetadataChangeCount,
         run.UnavailableTransitionCount, run.UntrackedTransitionCount, run.QuotaUnits);
 }
+
+/// <summary>
+/// GET /changes의 응답 본문인 두 run 사이의 변경 기록입니다.
+/// </summary>
+/// <param name="FromRunId">범위의 시작 run ID. 이 run이 남긴 변경은 담지 않습니다.</param>
+/// <param name="ToRunId">범위의 끝 run ID. 이 run이 남긴 변경까지 담습니다.</param>
+/// <param name="Videos">범위 안에서 처음 기록되었거나 바뀐 영상.</param>
+/// <param name="Channels">범위 안에서 처음 기록되었거나 바뀐 채널.</param>
+public sealed record ChangeLogResponse(
+    int FromRunId,
+    int ToRunId,
+    IReadOnlyList<TrackedChangesResponse> Videos,
+    IReadOnlyList<TrackedChangesResponse> Channels);
+
+/// <summary>
+/// 영상이나 채널 하나의 변경 기록입니다.
+/// 범위 안에서 바뀐 필드의 값을 시점별로 한 번씩만 담습니다. 어떤 변경의 이전 값은 바로 앞 항목에 있습니다.
+/// </summary>
+/// <param name="Id">영상 또는 채널 ID.</param>
+/// <param name="Title">현재 제목.</param>
+/// <param name="IsNew">True면 범위 안에서 처음 기록한 대상이고, false면 범위 전부터 기록하던 대상입니다.</param>
+/// <param name="Timeline">
+/// 시간순의 시점별 값. 첫 항목은 시작 상태(범위 전부터 기록하던 대상은 run from 시점, 처음 기록한 대상은 처음 기록한 run)이고,
+/// 이후 항목은 변경이 있었던 run마다 그 run에서 바뀐 필드의 새 값입니다. 바뀐 필드가 없으면 빈 목록.
+/// </param>
+public sealed record TrackedChangesResponse(
+    string Id,
+    string Title,
+    bool IsNew,
+    IReadOnlyList<RunValuesResponse> Timeline);
+
+/// <summary>
+/// 한 시점의 필드 값입니다.
+/// </summary>
+/// <param name="RunId">시점을 나타내는 run의 ID. 시작 상태면 그 run 시점의 값이고, 그 밖에는 변경을 기록한 run입니다.</param>
+/// <param name="RecordedDate">그 run의 스냅숏 날짜(KST).</param>
+/// <param name="Values">
+/// 필드 이름별 값. 메타데이터 필드는 메타데이터 이력 응답의 속성 이름을 쓰고, 추적 상태는 "status"입니다.
+/// </param>
+public sealed record RunValuesResponse(
+    int RunId,
+    DateOnly RecordedDate,
+    IReadOnlyDictionary<string, object?> Values);

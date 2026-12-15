@@ -352,6 +352,111 @@ public class ApiEndpointTests
     }
 
     /// <summary>
+    /// 두 run 사이의 변경 기록이 메타데이터와 상태 변경을 대상별 시간순으로 계약대로 내보내는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetChanges_Range_ReturnsEntriesPerTarget()
+    {
+        // Arrange
+        // run 1에 영상 v1을 기록하고, run 2에서 제목을 바꾸고, run 3에서 이용 불가가 됩니다.
+        await using var factory = new ApiFactory();
+        var firstVideo = new VideoMetadata("Old", "c1", "Ch", Published, 60);
+        await factory.SeedAsync(dbContext =>
+        {
+            foreach (int day in new[] { 1, 2, 3 })
+                dbContext.Runs.Add(NewRun(new DateOnly(2026, 10, day), Published.AddDays(day)));
+            dbContext.Videos.Add(new Video
+            {
+                VideoId = "v1",
+                Metadata = firstVideo with { Title = "New" },
+                Status = TrackingStatus.Unavailable,
+                UpdatedAt = DateTime.UtcNow,
+            });
+            dbContext.VideoMetadataHistories.AddRange(
+                new VideoMetadataHistory
+                {
+                    VideoId = "v1",
+                    Metadata = firstVideo,
+                    RecordedDate = new DateOnly(2026, 10, 1),
+                    RunId = 1,
+                },
+                new VideoMetadataHistory
+                {
+                    VideoId = "v1",
+                    Metadata = firstVideo with { Title = "New" },
+                    RecordedDate = new DateOnly(2026, 10, 2),
+                    RunId = 2,
+                });
+            dbContext.VideoStatusHistories.AddRange(
+                new VideoStatusHistory
+                {
+                    VideoId = "v1",
+                    Status = TrackingStatus.Available,
+                    RecordedDate = new DateOnly(2026, 10, 1),
+                    RunId = 1,
+                },
+                new VideoStatusHistory
+                {
+                    VideoId = "v1",
+                    Status = TrackingStatus.Unavailable,
+                    RecordedDate = new DateOnly(2026, 10, 3),
+                    RunId = 3,
+                });
+            return Task.CompletedTask;
+        });
+
+        // Act
+        // run 1 이후의 변경을 끝 run 없이 요청합니다.
+        JsonElement json = await GetJsonAsync(factory.CreateClient(), "/changes?from=1");
+
+        // Assert
+        // 끝 run은 마지막 run이고, v1은 run 1 시점의 시작 상태 뒤로 제목 변경과 상태 변경이 run별로 담겨야 합니다.
+        await Assert.That(json.GetProperty("fromRunId").GetInt32()).IsEqualTo(1);
+        await Assert.That(json.GetProperty("toRunId").GetInt32()).IsEqualTo(3);
+        await Assert.That(json.GetProperty("channels").GetArrayLength()).IsEqualTo(0);
+        JsonElement v1 = json.GetProperty("videos").EnumerateArray().Single();
+        await Assert.That(v1.GetProperty("id").GetString()).IsEqualTo("v1");
+        await Assert.That(v1.GetProperty("title").GetString()).IsEqualTo("New");
+        await Assert.That(v1.GetProperty("isNew").GetBoolean()).IsFalse();
+        JsonElement timeline = v1.GetProperty("timeline");
+        await Assert.That(timeline.GetArrayLength()).IsEqualTo(3);
+        await Assert.That(timeline[0].GetProperty("runId").GetInt32()).IsEqualTo(1);
+        await Assert.That(timeline[0].GetProperty("recordedDate").GetString()).IsEqualTo("2026-10-01");
+        await Assert.That(timeline[0].GetProperty("values").GetProperty("title").GetString()).IsEqualTo("Old");
+        await Assert.That(timeline[0].GetProperty("values").GetProperty("status").GetString()).IsEqualTo("Available");
+        await Assert.That(timeline[1].GetProperty("runId").GetInt32()).IsEqualTo(2);
+        await Assert.That(timeline[1].GetProperty("values").GetProperty("title").GetString()).IsEqualTo("New");
+        await Assert.That(timeline[2].GetProperty("runId").GetInt32()).IsEqualTo(3);
+        await Assert.That(timeline[2].GetProperty("values").GetProperty("status").GetString()).IsEqualTo("Unavailable");
+    }
+
+    /// <summary>
+    /// 범위가 뒤집혔거나, from이 없거나, 없는 run이면 400을 돌려주는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetChanges_InvalidRange_Returns400()
+    {
+        // Arrange
+        // 빈 DB로 앱을 띄웁니다.
+        await using var factory = new ApiFactory();
+        HttpClient client = factory.CreateClient();
+
+        // Act
+        // 뒤집힌 범위, 음수 시작, 시작 없음, 없는 시작 run을 요청합니다.
+        using HttpResponseMessage reversed = await client.GetAsync("/changes?from=5&to=3");
+        using HttpResponseMessage negative = await client.GetAsync("/changes?from=-1&to=3");
+        using HttpResponseMessage missing = await client.GetAsync("/changes");
+        using HttpResponseMessage unknownRun = await client.GetAsync("/changes?from=5&to=9");
+
+        // Assert
+        // 모두 400이어야 합니다.
+        await Assert.That(reversed.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That(negative.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That(missing.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That(unknownRun.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>
     /// API 키가 없으면 기동 시 설정 검증이 실패하는지 확인합니다.
     /// </summary>
     [Test]

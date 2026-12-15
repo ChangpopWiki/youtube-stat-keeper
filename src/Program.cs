@@ -50,6 +50,7 @@ app.UseCors();
 app.MapVideoEndpoints();
 app.MapChannelEndpoints();
 app.MapRunEndpoints();
+app.MapChangeEndpoints();
 
 // 웹 호스트를 실행합니다.
 app.Run();

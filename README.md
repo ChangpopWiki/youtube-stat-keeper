@@ -139,6 +139,7 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 | `GET /channels/{channelId}/metadata-history` | 채널 정적 필드 변경 이력 |
 | `GET /channels/{channelId}/status-history` | 채널 추적 상태 전이 이력 |
 | `GET /collection-runs?limit=` | 최근 수집 실행 기록 (기본 30, 최대 365) |
+| `GET /changes?from=&to=` | run `from` 초과 `to` 이하에서 일어난 영상·채널의 메타데이터·추적 상태 변경을 대상별 시간순으로 (`to` 생략 시 마지막 run까지, 영상의 채널 제목은 비교하지 않음) |
 | `GET /health` | 마지막 성공 수집이 스케줄을 따라오고 있으면 200, 아니면 503 |
 
 - `from`, `to` 파라미터는 `yyyy-MM-dd` 형식 (선택).
