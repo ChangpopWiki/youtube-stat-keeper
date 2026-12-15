@@ -43,14 +43,14 @@ public static class VideoEndpoints
     }
 
     /// <summary>
-    /// GET /videos/{videoId}/history 요청을 처리하며, 일일 통계를 날짜 오름차순으로 돌려줍니다.
+    /// GET /videos/{videoId}/history 요청을 처리하며, run마다 남은 통계를 수집 시각 오름차순으로 돌려줍니다.
     /// </summary>
     /// <param name="videoId">영상 ID.</param>
     /// <param name="from">시작 날짜(KST, 포함). 없으면 처음부터.</param>
     /// <param name="to">끝 날짜(KST, 포함). 없으면 끝까지.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
-    /// <returns>일일 통계 목록.</returns>
+    /// <returns>run별 통계 목록.</returns>
     private static async Task<Ok<List<VideoStatsResponse>>> GetVideoHistoryAsync(
         string videoId,
         DateOnly? from,
@@ -58,18 +58,16 @@ public static class VideoEndpoints
         AppDbContext dbContext,
         CancellationToken cancellationToken)
     {
-        // 영상의 통계를 고릅니다.
-        IQueryable<VideoStatsDaily> query = dbContext.VideoStatsDailies.AsNoTracking().Where(v => v.VideoId == videoId);
-
-        // 날짜 범위가 있으면 좁힙니다.
-        if (from.HasValue)
-            query = query.Where(v => v.SnapshotDate >= from.Value);
-        if (to.HasValue)
-            query = query.Where(v => v.SnapshotDate <= to.Value);
-
-        // 날짜순으로 읽어 응답으로 바꿉니다.
-        List<VideoStatsDaily> history = await query.OrderBy(v => v.SnapshotDate).ToListAsync(cancellationToken);
-        return TypedResults.Ok(history.Select(VideoStatsResponse.From).ToList());
+        // 범위 안에 시작한 run이 남긴 영상의 통계를 수집 시각순으로 읽어 응답으로 바꿉니다.
+        IQueryable<Run> runs = dbContext.Runs.AsNoTracking().StartedWithin(from, to);
+        List<VideoStatsResponse> history = await dbContext.VideoStatsHistories
+            .AsNoTracking()
+            .Where(s => s.VideoId == videoId)
+            .Join(runs, s => s.RunId, r => r.Id, (s, r) => new { Stats = s, r.StartedAt })
+            .OrderBy(x => x.StartedAt)
+            .Select(x => VideoStatsResponse.From(x.Stats, x.StartedAt))
+            .ToListAsync(cancellationToken);
+        return TypedResults.Ok(history);
     }
 
     /// <summary>

@@ -5,5 +5,4 @@ namespace YoutubeStatKeeper.Service.Pipeline;
 /// </summary>
 /// <param name="NewCount">새로 추가한 항목 수.</param>
 /// <param name="MetadataChangeCount">메타데이터가 바뀐 항목 수.</param>
-/// <param name="RemovedStatsCount">이번에 반환되지 않아 지운 오늘자 통계 행 수.</param>
-public sealed record UpsertResult(int NewCount, int MetadataChangeCount, int RemovedStatsCount);
+public sealed record UpsertResult(int NewCount, int MetadataChangeCount);

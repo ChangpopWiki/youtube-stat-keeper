@@ -127,15 +127,15 @@ public class RunPipelineTests : IDisposable
         await Assert.That(run.Error).IsNotNull();
         await Assert.That(run.FinishedAt).IsNotNull();
         await Assert.That(await dbContext.Videos.CountAsync()).IsEqualTo(0);
-        await Assert.That(await dbContext.VideoStatsDailies.CountAsync()).IsEqualTo(0);
-        await Assert.That(await dbContext.ChannelStatsDailies.CountAsync()).IsEqualTo(0);
+        await Assert.That(await dbContext.VideoStatsHistories.CountAsync()).IsEqualTo(0);
+        await Assert.That(await dbContext.ChannelStatsHistories.CountAsync()).IsEqualTo(0);
     }
 
     /// <summary>
-    /// 같은 날 다시 수집할 때 소스에서 빠진 영상의 오늘자 통계만 지우는지 확인합니다.
+    /// 바로 이어서 다시 수집해도 앞선 run의 통계 이력은 그대로 두고, 이번 run이 반환한 영상의 행만 더하는지 확인합니다.
     /// </summary>
     [Test]
-    public async Task RunAsync_ForcedRerunWithVideoDropped_RemovesOnlyItsStaleStatsRow()
+    public async Task RunAsync_RerunWithVideoDropped_KeepsEarlierStatsAndAddsOnlyReturned()
     {
         // Arrange
         // API 대역을 준비합니다.
@@ -148,16 +148,16 @@ public class RunPipelineTests : IDisposable
         await CreateService(SourceOf("vid00000001"), youTube).RunAsync(RunTrigger.Manual);
 
         // Assert
-        // 오늘자 통계는 남은 영상의 것 하나이고, 두 번째 run이 써야 합니다.
+        // 첫 run의 두 행은 그대로 남고, 두 번째 run은 남은 영상의 행 하나만 써야 합니다.
         await using AppDbContext dbContext = database.CreateContext();
         List<Run> runs = await dbContext.Runs.OrderBy(r => r.Id).ToListAsync();
         await Assert.That(runs.Count).IsEqualTo(2);
-        List<VideoStatsDaily> stats = await dbContext.VideoStatsDailies
-            .Where(s => s.SnapshotDate == runs[1].SnapshotDate)
+        List<VideoStatsHistory> stats = await dbContext.VideoStatsHistories
+            .OrderBy(s => s.RunId)
+            .ThenBy(s => s.VideoId)
             .ToListAsync();
-        await Assert.That(stats.Count).IsEqualTo(1);
-        await Assert.That(stats[0].VideoId).IsEqualTo("vid00000001");
-        await Assert.That(stats[0].RunId).IsEqualTo(runs[1].Id);
+        await Assert.That(string.Join(",", stats.Select(s => $"{s.RunId}:{s.VideoId}")))
+            .IsEqualTo($"{runs[0].Id}:vid00000001,{runs[0].Id}:vid00000002,{runs[1].Id}:vid00000001");
     }
 
     /// <summary>
@@ -254,7 +254,7 @@ public class RunPipelineTests : IDisposable
         await Assert.That(run.Status).IsEqualTo(RunStatus.Failed);
         await Assert.That(run.Error).IsEqualTo("프로세스 종료로 중단됨");
         await Assert.That(await dbContext.Videos.CountAsync()).IsEqualTo(0);
-        await Assert.That(await dbContext.VideoStatsDailies.CountAsync()).IsEqualTo(0);
+        await Assert.That(await dbContext.VideoStatsHistories.CountAsync()).IsEqualTo(0);
     }
 
     /// <summary>
@@ -312,8 +312,8 @@ public class RunPipelineTests : IDisposable
         await Assert.That(aborted.QuotaUnits).IsGreaterThan(0);
         await Assert.That(aborted.UntrackedTransitionCount).IsEqualTo(0);
         await Assert.That(await dbContext.Videos.CountAsync(v => v.Status == TrackingStatus.Untracked)).IsEqualTo(0);
-        await Assert.That(await dbContext.VideoStatsDailies.CountAsync(s => s.RunId == aborted.Id)).IsEqualTo(0);
-        await Assert.That(await dbContext.ChannelStatsDailies.CountAsync(s => s.RunId == aborted.Id)).IsEqualTo(0);
+        await Assert.That(await dbContext.VideoStatsHistories.CountAsync(s => s.RunId == aborted.Id)).IsEqualTo(0);
+        await Assert.That(await dbContext.ChannelStatsHistories.CountAsync(s => s.RunId == aborted.Id)).IsEqualTo(0);
         await Assert.That(await dbContext.VideoStatusHistories.CountAsync(h => h.Status == TrackingStatus.Untracked))
             .IsEqualTo(0);
     }

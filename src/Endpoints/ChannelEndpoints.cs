@@ -43,14 +43,14 @@ public static class ChannelEndpoints
     }
 
     /// <summary>
-    /// GET /channels/{channelId}/history 요청을 처리하며, 일일 통계를 날짜 오름차순으로 돌려줍니다.
+    /// GET /channels/{channelId}/history 요청을 처리하며, run마다 남은 통계를 수집 시각 오름차순으로 돌려줍니다.
     /// </summary>
     /// <param name="channelId">채널 ID.</param>
     /// <param name="from">시작 날짜(KST, 포함). 없으면 처음부터.</param>
     /// <param name="to">끝 날짜(KST, 포함). 없으면 끝까지.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
-    /// <returns>일일 통계 목록.</returns>
+    /// <returns>run별 통계 목록.</returns>
     private static async Task<Ok<List<ChannelStatsResponse>>> GetChannelHistoryAsync(
         string channelId,
         DateOnly? from,
@@ -58,18 +58,16 @@ public static class ChannelEndpoints
         AppDbContext dbContext,
         CancellationToken cancellationToken)
     {
-        // 채널의 통계를 고릅니다.
-        IQueryable<ChannelStatsDaily> query = dbContext.ChannelStatsDailies.AsNoTracking().Where(c => c.ChannelId == channelId);
-
-        // 날짜 범위가 있으면 좁힙니다.
-        if (from.HasValue)
-            query = query.Where(c => c.SnapshotDate >= from.Value);
-        if (to.HasValue)
-            query = query.Where(c => c.SnapshotDate <= to.Value);
-
-        // 날짜순으로 읽어 응답으로 바꿉니다.
-        List<ChannelStatsDaily> history = await query.OrderBy(c => c.SnapshotDate).ToListAsync(cancellationToken);
-        return TypedResults.Ok(history.Select(ChannelStatsResponse.From).ToList());
+        // 범위 안에 시작한 run이 남긴 채널의 통계를 수집 시각순으로 읽어 응답으로 바꿉니다.
+        IQueryable<Run> runs = dbContext.Runs.AsNoTracking().StartedWithin(from, to);
+        List<ChannelStatsResponse> history = await dbContext.ChannelStatsHistories
+            .AsNoTracking()
+            .Where(s => s.ChannelId == channelId)
+            .Join(runs, s => s.RunId, r => r.Id, (s, r) => new { Stats = s, r.StartedAt })
+            .OrderBy(x => x.StartedAt)
+            .Select(x => ChannelStatsResponse.From(x.Stats, x.StartedAt))
+            .ToListAsync(cancellationToken);
+        return TypedResults.Ok(history);
     }
 
     /// <summary>

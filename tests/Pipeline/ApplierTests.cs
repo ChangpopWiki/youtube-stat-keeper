@@ -62,8 +62,8 @@ public class ApplierTests : IDisposable
         await Assert.That(saved.NewChannelCount).IsEqualTo(1);
         await Assert.That(await verifyContext.Videos.CountAsync()).IsEqualTo(2);
         await Assert.That(await verifyContext.Channels.CountAsync()).IsEqualTo(1);
-        await Assert.That(await verifyContext.VideoStatsDailies.CountAsync()).IsEqualTo(2);
-        await Assert.That(await verifyContext.ChannelStatsDailies.CountAsync()).IsEqualTo(1);
+        await Assert.That(await verifyContext.VideoStatsHistories.CountAsync()).IsEqualTo(2);
+        await Assert.That(await verifyContext.ChannelStatsHistories.CountAsync()).IsEqualTo(1);
     }
 
     /// <summary>
@@ -129,7 +129,7 @@ public class ApplierTests : IDisposable
         await Assert.That(saved.Status).IsEqualTo(RunStatus.Failed);
         await Assert.That(await verifyContext.Videos.CountAsync()).IsEqualTo(0);
         await Assert.That(await verifyContext.Channels.CountAsync()).IsEqualTo(0);
-        await Assert.That(await verifyContext.VideoStatsDailies.CountAsync()).IsEqualTo(0);
+        await Assert.That(await verifyContext.VideoStatsHistories.CountAsync()).IsEqualTo(0);
     }
 
     /// <summary>

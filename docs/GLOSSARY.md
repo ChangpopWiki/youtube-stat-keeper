@@ -15,7 +15,7 @@
 
 | 용어 | 코드 | 뜻 |
 |---|---|---|
-| 추적 대상 | `ITrackedEntity<TMetadata>`, `IDailyStats.TrackedId` | 매일 통계를 기록하는 영상과 채널을 함께 부르는 말입니다. |
+| 추적 대상 | `ITrackedEntity<TMetadata>` | 수집할 때마다 통계를 기록하는 영상과 채널을 함께 부르는 말입니다. |
 | 소스 | `IVideoIdSource`, 설정 `VideoSource:*` | 추적할 영상 ID 목록을 주는 외부 엔드포인트입니다(`cargo`, `text`). |
 | 정규화 | `VideoIds.Normalize` | 소스가 준 ID에서 중복을 없애고, 형식(영숫자·`_`·`-` 11자)이 틀린 ID를 경고와 함께 빼는 일입니다. |
 | 소스 ID | `FetchResult.SourceIds` | 이번 수집에서 소스가 준 영상 ID를 정규화한 목록입니다. |
@@ -75,9 +75,9 @@ run 하나는 Fetch → Guard → Apply 순서로 진행합니다(`RunPipeline`)
 | 메타데이터 | (현재 상태 행과 이력 행의 컬럼) / `VideoMetadata`, `ChannelMetadata` | 제목, 설명, 태그처럼 통계가 아닌 정적 필드를 묶은 것입니다. 값으로 비교해 변경을 감지합니다. |
 | 메타데이터 이력 | `video_metadata_history`, `channel_metadata_history` / `VideoMetadataHistory`, `ChannelMetadataHistory` | 메타데이터가 바뀔 때마다 그 시점의 메타데이터 전체를 복제해 남기는 행입니다. 바뀐 필드만이 아니라 전체를 남깁니다. |
 | 상태 이력 | `video_status_history`, `channel_status_history` / `VideoStatusHistory`, `ChannelStatusHistory` | 상태 전이마다 한 행씩 남기는 기록입니다. |
-| 일일 통계 | `video_stats_daily`, `channel_stats_daily` / `VideoStatsDaily`, `ChannelStatsDaily` | 추적 대상 하나와 스냅숏 날짜 하나마다 한 행씩 남기는 조회수 등의 통계입니다. 지나간 날짜의 행은 바꾸지 않습니다. |
-| 오늘자 통계 | (일일 통계 중 스냅숏 날짜가 오늘인 행) | 같은 날 다시 수집하면 덮어씁니다. 이번에 반환되지 않은 대상(소스에서 빠졌거나 조회에 실패한 대상)의 오늘자 행은 `TrackedWriter.UpsertAsync`가 지웁니다. |
-| 스냅숏 날짜 | `SnapshotDate`, API `snapshotDate` | run이 속한 KST 날짜입니다. run을 시작한 날로 정하며, 그 run이 쓴 일일 통계도 같은 날짜를 갖습니다. |
+| 통계 이력 | `video_stats_history`, `channel_stats_history` / `VideoStatsHistory`, `ChannelStatsHistory` | 성공한 run마다 반환된 추적 대상 하나당 한 행씩 남기는 조회수 등의 통계입니다. 키는 (대상, run)이고, 한 번 쓴 행은 바꾸지 않습니다. |
+| 수집 시각 | API `collectedAt` | 통계 이력 항목을 남긴 run의 시작 시각(`StartedAt`)입니다. |
+| 스냅숏 날짜 | `SnapshotDate`, API `snapshotDate` | run을 시작한 KST 날짜입니다. 스케줄 판정과 이력의 기록 날짜에 씁니다. |
 | 기록 날짜 | `RecordedDate`, API `recordedDate` | 이력 행을 남긴 run의 스냅숏 날짜입니다. 값은 스냅숏 날짜와 같고, "그날 변경을 발견했다"는 뜻을 드러내려고 이력 행에서만 이 이름을 씁니다. |
 | KST | `KstDate` | 날짜는 모두 한국 시간(UTC+9) 기준입니다. 시각은 UTC로 저장하고 응답합니다. |
 

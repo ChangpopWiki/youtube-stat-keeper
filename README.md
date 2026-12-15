@@ -5,8 +5,8 @@
 유튜브는 지나간 날짜의 조회수를 알려주지 않습니다. 그날 기록하지 않은 통계는 다시 얻을 수 없으므로, 이 서비스가 매일 한 번씩 남겨 둡니다.
 
 1. 창팝위키의 Cargo 테이블에서 등재된 영상 ID 목록을 읽습니다.
-2. YouTube Data API로 각 영상과 그 영상을 올린 채널의 메타데이터·통계(조회수, 좋아요, 댓글 수 등)를 수집해 날짜별로 저장합니다.
-3. 저장한 현재 상태와 일별 추이를 REST API로 제공해 창팝위키에서 활용할 수 있게 합니다.
+2. YouTube Data API로 각 영상과 그 영상을 올린 채널의 메타데이터·통계(조회수, 좋아요, 댓글 수 등)를 수집해, 수집할 때마다 따로 저장합니다.
+3. 저장한 현재 상태와 통계 추이를 REST API로 제공해 창팝위키에서 활용할 수 있게 합니다.
 
 ## 기술 스택
 
@@ -65,7 +65,7 @@ dotnet run -- --collect-now
 
 실패하거나 다른 수집이 실행 중이면 종료 코드 1로 끝납니다. 비정상 종료로 남은 실행 중 기록은 상주 서비스가 기동할 때 정리하므로, 그런 기록이 남아 있으면 서비스를 먼저 띄워야 즉시 수집이 됩니다. 프로덕션 컨테이너에서는 전용 서비스 없이 `docker compose run --rm youtube-stat-keeper --collect-now`로 실행합니다.
 
-오늘 이미 성공한 수집이 있어도 다시 수집합니다. 수집에 성공하면 이번에 반환되지 않은 대상의 오늘자 통계 행만 정리하고, 실패하면 오늘자 데이터는 그대로 둡니다. 모든 실행(성공·실패)은 `collection_runs` 테이블에 기록됩니다.
+오늘 이미 성공한 수집이 있어도 다시 수집합니다. 성공하면 그 시점의 통계가 앞선 기록과 별개로 하나 더 남고, 실패하면 아무것도 남기지 않습니다. 모든 실행(성공·실패)은 `collection_runs` 테이블에 기록됩니다.
 
 ## 설정
 
@@ -131,19 +131,19 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 | 엔드포인트 | 설명 |
 |-----------|------|
 | `GET /videos/{videoId}` | 영상 현재 상태 (정적 + 최신 통계) |
-| `GET /videos/{videoId}/history?from=&to=` | 일별 통계 시계열 |
+| `GET /videos/{videoId}/history?from=&to=` | 통계 시계열 (성공한 run마다 한 항목, 수집 시각순) |
 | `GET /videos/{videoId}/metadata-history` | 정적 필드 변경 이력 |
 | `GET /videos/{videoId}/status-history` | 추적 상태 전이 이력 |
 | `GET /channels/{channelId}` | 채널 현재 상태 |
-| `GET /channels/{channelId}/history?from=&to=` | 채널 일별 통계 시계열 |
+| `GET /channels/{channelId}/history?from=&to=` | 채널 통계 시계열 (성공한 run마다 한 항목, 수집 시각순) |
 | `GET /channels/{channelId}/metadata-history` | 채널 정적 필드 변경 이력 |
 | `GET /channels/{channelId}/status-history` | 채널 추적 상태 전이 이력 |
 | `GET /collection-runs?limit=` | 최근 수집 실행 기록 (기본 30, 최대 365) |
 | `GET /changes?from=&to=` | run `from` 초과 `to` 이하에서 일어난 영상·채널의 메타데이터·추적 상태 변경을 대상별 시간순으로 (`to` 생략 시 마지막 run까지, 영상의 채널 제목은 비교하지 않음) |
 | `GET /health` | 마지막 성공 수집이 스케줄을 따라오고 있으면 200, 아니면 503 |
 
-- `from`, `to` 파라미터는 `yyyy-MM-dd` 형식 (선택).
-- 시각(`publishedAt`, `startedAt` 등)은 UTC(ISO 8601, `Z`), 날짜(`snapshotDate`, `recordedDate`)는 KST 기준.
+- 통계 시계열의 `from`, `to`는 `yyyy-MM-dd` 형식의 KST 날짜 (선택, 둘 다 포함). 그 run이 시작한 시각으로 거른다.
+- 시각(`publishedAt`, `startedAt`, `collectedAt` 등)은 UTC(ISO 8601, `Z`), 날짜(`snapshotDate`, `recordedDate`)는 KST 기준.
 - 추적 상태 `status`: `Available` | `Unavailable` | `Untracked`.
 - 이력·통계 항목의 `runId`는 `/collection-runs`의 `id`와 대응한다.
 
@@ -187,7 +187,7 @@ flowchart TD
     F --> R[/"수집 결과 · FetchResult<br/>소스 ID, 영상·채널 DTO"/]
     R --> G{"Guard · SourceGuard<br/>직전 성공 run보다<br/>크게 줄었나요?"}
     G -->|예| AB["Aborted · RunStore.AbortAsync<br/>DB에 반영하지 않음"]
-    G -->|아니요| A["Apply · Applier · 트랜잭션 하나<br/>UpsertAsync: 현재 상태, 메타데이터 이력, 오늘자 통계<br/>ApplyStatusesAsync: 추적 상태, 상태 이력"]
+    G -->|아니요| A["Apply · Applier · 트랜잭션 하나<br/>UpsertAsync: 현재 상태, 메타데이터 이력, 통계 이력<br/>ApplyStatusesAsync: 추적 상태, 상태 이력"]
     A --> SU["Succeeded · RunStore.SucceedAsync<br/>커밋"]
     F -. 예외 .-> FA["Failed · RunStore.FailAsync<br/>반영 전체 롤백"]
     A -. 예외 .-> FA

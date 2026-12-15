@@ -32,7 +32,7 @@ public class ChannelWriterTests : IDisposable
         HiddenSubscriberCount: true);
 
     /// <summary>
-    /// 새 채널을 추가할 때 채널 행, 오늘자 통계, 첫 이력에 채널의 값을 제자리에 쓰는지 확인합니다.
+    /// 새 채널을 추가할 때 채널 행, 통계 이력, 첫 이력에 채널의 값을 제자리에 쓰는지 확인합니다.
     /// </summary>
     [Test]
     public async Task UpsertAsync_NewChannel_WritesChannelStatsAndFirstHistories()
@@ -51,7 +51,7 @@ public class ChannelWriterTests : IDisposable
 
         // Assert
         // 추가로 세고, 채널 행·통계 행·이력 행에 채널의 값이 들어가야 합니다.
-        await Assert.That(result).IsEqualTo(new UpsertResult(NewCount: 1, MetadataChangeCount: 0, RemovedStatsCount: 0));
+        await Assert.That(result).IsEqualTo(new UpsertResult(NewCount: 1, MetadataChangeCount: 0));
         await using AppDbContext verifyContext = database.CreateContext();
         Channel channel = await verifyContext.Channels.SingleAsync();
         await Assert.That(channel.ChannelId).IsEqualTo("ch1");
@@ -61,9 +61,8 @@ public class ChannelWriterTests : IDisposable
         await Assert.That(channel.ViewCount).IsEqualTo(20);
         await Assert.That(channel.VideoCount).IsEqualTo(30);
         await Assert.That(channel.Status).IsEqualTo(TrackingStatus.Available);
-        ChannelStatsDaily stats = await verifyContext.ChannelStatsDailies.SingleAsync();
+        ChannelStatsHistory stats = await verifyContext.ChannelStatsHistories.SingleAsync();
         await Assert.That(stats.ChannelId).IsEqualTo("ch1");
-        await Assert.That(stats.SnapshotDate).IsEqualTo(run.SnapshotDate);
         await Assert.That(stats.SubscriberCount).IsEqualTo(10);
         await Assert.That(stats.ViewCount).IsEqualTo(20);
         await Assert.That(stats.VideoCount).IsEqualTo(30);
@@ -82,6 +81,7 @@ public class ChannelWriterTests : IDisposable
 
     /// <summary>
     /// 메타데이터가 같으면 이력을 더하지 않고 통계만 갱신하며, 바뀌면 변경으로 세고 이력을 더하는지 확인합니다.
+    /// 통계 이력은 run마다 한 행씩 쌓여야 합니다.
     /// </summary>
     [Test]
     public async Task UpsertAsync_ExistingChannel_AppendsHistoryOnlyWhenMetadataChanges()
@@ -89,32 +89,32 @@ public class ChannelWriterTests : IDisposable
         // Arrange
         // 채널을 한 번 반영해 둡니다.
         await using AppDbContext dbContext = database.CreateContext();
-        Run run = await SeedRunningRunAsync(dbContext);
         var writer = new ChannelWriter(dbContext, TimeProvider.System);
         ChannelDto dto = BaseChannelDto();
-        await writer.UpsertAsync([dto], run, CancellationToken.None);
-        await dbContext.SaveChangesAsync();
+        await UpsertInNewRunAsync(dbContext, writer, dto);
 
         // Act
-        // 구독자 수만 바꿔 반영한 뒤, 제목까지 바꿔 다시 반영합니다.
-        UpsertResult statsOnly = await writer.UpsertAsync([dto with { SubscriberCount = 999 }], run, CancellationToken.None);
-        await dbContext.SaveChangesAsync();
-        UpsertResult renamed = await writer.UpsertAsync(
-            [dto with { SubscriberCount = 999, Metadata = dto.Metadata with { Title = "Renamed" } }],
-            run,
-            CancellationToken.None);
-        await dbContext.SaveChangesAsync();
+        // 다음 run에서 구독자 수만 바꿔 반영한 뒤, 그다음 run에서 제목까지 바꿔 반영합니다.
+        UpsertResult statsOnly = await UpsertInNewRunAsync(dbContext, writer, dto with { SubscriberCount = 999 });
+        UpsertResult renamed = await UpsertInNewRunAsync(
+            dbContext, writer, dto with { SubscriberCount = 999, Metadata = dto.Metadata with { Title = "Renamed" } });
 
         // Assert
         // 통계만 바뀐 반영은 변경으로 세지 않고, 제목이 바뀐 반영만 이력을 더해야 합니다.
-        await Assert.That(statsOnly).IsEqualTo(new UpsertResult(NewCount: 0, MetadataChangeCount: 0, RemovedStatsCount: 0));
-        await Assert.That(renamed).IsEqualTo(new UpsertResult(NewCount: 0, MetadataChangeCount: 1, RemovedStatsCount: 0));
+        await Assert.That(statsOnly).IsEqualTo(new UpsertResult(NewCount: 0, MetadataChangeCount: 0));
+        await Assert.That(renamed).IsEqualTo(new UpsertResult(NewCount: 0, MetadataChangeCount: 1));
         await using AppDbContext verifyContext = database.CreateContext();
         List<ChannelMetadataHistory> history = await verifyContext.ChannelMetadataHistories.OrderBy(h => h.Id).ToListAsync();
         await Assert.That(history.Count).IsEqualTo(2);
         await Assert.That(history[1].Metadata.Title).IsEqualTo("Renamed");
-        await Assert.That((await verifyContext.Channels.SingleAsync()).Metadata.Title).IsEqualTo("Renamed");
-        await Assert.That((await verifyContext.ChannelStatsDailies.SingleAsync()).SubscriberCount).IsEqualTo(999);
+        Channel channel = await verifyContext.Channels.SingleAsync();
+        await Assert.That(channel.Metadata.Title).IsEqualTo("Renamed");
+        await Assert.That(channel.SubscriberCount).IsEqualTo(999);
+        List<long?> subscriberCounts = await verifyContext.ChannelStatsHistories
+            .OrderBy(s => s.RunId)
+            .Select(s => s.SubscriberCount)
+            .ToListAsync();
+        await Assert.That(string.Join(",", subscriberCounts)).IsEqualTo("10,999,999");
     }
 
     /// <summary>
@@ -189,34 +189,30 @@ public class ChannelWriterTests : IDisposable
     }
 
     /// <summary>
-    /// 같은 날 다시 반영할 때 이번에 반환되지 않은 채널의 오늘자 통계만 지우는지 확인합니다.
+    /// 바로 이어서 다시 반영해도 앞선 run의 통계 이력을 건드리지 않고, 이번에 반환된 채널의 행만 더하는지 확인합니다.
     /// </summary>
     [Test]
-    public async Task UpsertAsync_SameDayWithoutSomeChannels_RemovesOnlyTheirTodayStats()
+    public async Task UpsertAsync_LaterRunWithoutSomeChannels_KeepsEarlierStats()
     {
         // Arrange
-        // 앞선 run이 채널 두 개의 오늘자 통계를 쓰고 끝난 상태를 만듭니다.
+        // 앞선 run이 채널 두 개의 통계를 쓰고 끝난 상태를 만듭니다.
         await using AppDbContext dbContext = database.CreateContext();
-        Run earlierRun = await SeedRunningRunAsync(dbContext);
         var writer = new ChannelWriter(dbContext, TimeProvider.System);
-        await writer.UpsertAsync(
-            [BaseChannelDto(), BaseChannelDto() with { ChannelId = "ch2" }], earlierRun, CancellationToken.None);
-        earlierRun.Status = RunStatus.Succeeded;
-        await dbContext.SaveChangesAsync();
-        Run run = await SeedRunningRunAsync(dbContext);
+        await UpsertInNewRunAsync(dbContext, writer, BaseChannelDto(), BaseChannelDto() with { ChannelId = "ch2" });
 
         // Act
-        // 이번 run은 ch1만 반영합니다.
-        UpsertResult result = await writer.UpsertAsync([BaseChannelDto()], run, CancellationToken.None);
-        await dbContext.SaveChangesAsync();
+        // 이번 run은 구독자 수가 바뀐 ch1만 반영합니다.
+        await UpsertInNewRunAsync(dbContext, writer, BaseChannelDto() with { SubscriberCount = 11 });
 
         // Assert
-        // ch2의 통계만 지워지고, ch1의 통계는 이번 run의 것으로 남아야 합니다.
-        await Assert.That(result.RemovedStatsCount).IsEqualTo(1);
+        // 앞선 run의 두 행은 그대로 남고, 이번 run의 ch1 행이 더해져야 합니다.
         await using AppDbContext verifyContext = database.CreateContext();
-        ChannelStatsDaily remaining = await verifyContext.ChannelStatsDailies.SingleAsync();
-        await Assert.That(remaining.ChannelId).IsEqualTo("ch1");
-        await Assert.That(remaining.RunId).IsEqualTo(run.Id);
+        List<ChannelStatsHistory> stats = await verifyContext.ChannelStatsHistories
+            .OrderBy(s => s.RunId)
+            .ThenBy(s => s.ChannelId)
+            .ToListAsync();
+        await Assert.That(string.Join(",", stats.Select(s => $"{s.RunId}:{s.ChannelId}:{s.SubscriberCount}")))
+            .IsEqualTo("1:ch1:10,1:ch2:10,2:ch1:11");
     }
 
     /// <summary>

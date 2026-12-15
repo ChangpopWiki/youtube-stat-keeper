@@ -40,30 +40,33 @@ public class PipelinePrefetchTests : IDisposable
         await service.RunAsync(RunTrigger.Manual);
 
         // Assert
-        // 기존 행은 DB 묶음(500개) 하나로 읽으므로 영상·오늘자 통계 2회 + 채널·오늘자 통계 2회 + 직전 성공 run 1회
-        // + 상태 적용(Available 대상 2회, 추적 제외 후보 2회) = 9회입니다.
+        // 기존 행은 DB 묶음(500개) 하나로 읽으므로 영상 1회 + 채널 1회 + 직전 성공 run 1회
+        // + 상태 적용(Available 대상 2회, 추적 제외 후보 2회) = 7회입니다.
         // 항목별 조회로 돌아가면 240회 이상이 됩니다.
-        await Assert.That(counter.Selects <= 12).IsTrue();
+        await Assert.That(counter.Selects <= 10).IsTrue();
         await using AppDbContext verifyContext = database.CreateContext();
         await Assert.That(await verifyContext.Videos.CountAsync()).IsEqualTo(VideoCount);
         await Assert.That(await verifyContext.VideoMetadataHistories.CountAsync()).IsEqualTo(0);
-        VideoStatsDaily stats = await verifyContext.VideoStatsDailies.FirstAsync(s => s.VideoId == VideoId(0));
+        VideoStatsHistory stats = await verifyContext.VideoStatsHistories
+            .Where(s => s.VideoId == VideoId(0))
+            .OrderByDescending(s => s.RunId)
+            .FirstAsync();
         await Assert.That(stats.ViewCount).IsEqualTo(100);
         await Assert.That(stats.LikeCount).IsEqualTo(200);
     }
 
     /// <summary>
-    /// 채널 반영이 미리 읽기 SELECT 두 번만 하는지 확인합니다.
+    /// 채널 반영이 기존 채널을 읽는 SELECT 한 번만 하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task ChannelWriterUpsertAsync_ExistingChannel_IssuesOnlyPrefetchSelects()
     {
         // Arrange
-        // 기존 채널과 SELECT를 세는 컨텍스트로 기록기를 준비합니다.
-        int runId = await SeedAsync();
+        // 기존 채널과 새 run, SELECT를 세는 컨텍스트로 기록기를 준비합니다.
+        await SeedAsync();
         var counter = new SelectCounter();
         await using AppDbContext dbContext = database.CreateContext(counter);
-        Run run = await dbContext.Runs.SingleAsync(r => r.Id == runId);
+        Run run = await PipelineFixtures.SeedRunningRunAsync(dbContext);
         var writer = new ChannelWriter(dbContext, TimeProvider.System);
         counter.Reset();
 
@@ -73,20 +76,21 @@ public class PipelinePrefetchTests : IDisposable
         await dbContext.SaveChangesAsync();
 
         // Assert
-        // 채널 1회 + 오늘자 통계 1회만 조회하고, 통계가 새 값이어야 합니다.
+        // 채널 1회만 조회하고, 이번 run의 통계 이력이 새 값이어야 합니다.
         await Assert.That(result.NewCount).IsEqualTo(0);
-        await Assert.That(counter.Selects).IsEqualTo(2);
+        await Assert.That(counter.Selects).IsEqualTo(1);
         await using AppDbContext verifyContext = database.CreateContext();
         await Assert.That(await verifyContext.Channels.CountAsync()).IsEqualTo(1);
-        ChannelStatsDaily stats = await verifyContext.ChannelStatsDailies.FirstAsync(s => s.ChannelId == "ch1");
+        ChannelStatsHistory stats = await verifyContext.ChannelStatsHistories
+            .SingleAsync(s => s.ChannelId == "ch1" && s.RunId == run.Id);
         await Assert.That(stats.SubscriberCount).IsEqualTo(1000);
     }
 
     /// <summary>
-    /// 영상 120개와 채널 하나, 그 오늘자 통계를 미리 넣습니다.
+    /// 영상 120개와 채널 하나, 그 통계 이력을 앞선 run이 남긴 것처럼 미리 넣습니다.
     /// </summary>
-    /// <returns>통계 행이 가리키는 시드 run의 ID.</returns>
-    private async Task<int> SeedAsync()
+    /// <returns>넣기를 마치면 완료되는 작업.</returns>
+    private async Task SeedAsync()
     {
         // 스키마를 만듭니다.
         await using AppDbContext dbContext = database.CreateContext();
@@ -104,14 +108,13 @@ public class PipelinePrefetchTests : IDisposable
         dbContext.Runs.Add(run);
         await dbContext.SaveChangesAsync();
 
-        // 영상과 오늘자 통계를 넣습니다.
+        // 영상과 통계 이력을 넣습니다.
         for (int i = 0; i < VideoCount; i++)
         {
             dbContext.Videos.Add(NewVideo(i));
-            dbContext.VideoStatsDailies.Add(new VideoStatsDaily
+            dbContext.VideoStatsHistories.Add(new VideoStatsHistory
             {
                 VideoId = VideoId(i),
-                SnapshotDate = KstDate.DateOf(DateTime.UtcNow),
                 ViewCount = 1,
                 LikeCount = 1,
                 CommentCount = 1,
@@ -119,7 +122,7 @@ public class PipelinePrefetchTests : IDisposable
             });
         }
 
-        // 채널과 오늘자 통계를 넣습니다.
+        // 채널과 통계 이력을 넣습니다.
         dbContext.Channels.Add(new Channel
         {
             ChannelId = "ch1",
@@ -127,19 +130,17 @@ public class PipelinePrefetchTests : IDisposable
             Status = TrackingStatus.Available,
             UpdatedAt = DateTime.UtcNow
         });
-        dbContext.ChannelStatsDailies.Add(new ChannelStatsDaily
+        dbContext.ChannelStatsHistories.Add(new ChannelStatsHistory
         {
             ChannelId = "ch1",
-            SnapshotDate = KstDate.DateOf(DateTime.UtcNow),
             SubscriberCount = 1,
             ViewCount = 1,
             VideoCount = 1,
             RunId = run.Id
         });
 
-        // 저장하고 시드 run의 ID를 돌려줍니다.
+        // 저장합니다.
         await dbContext.SaveChangesAsync();
-        return run.Id;
     }
 
     /// <summary>

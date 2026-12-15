@@ -73,11 +73,11 @@
 상태 판정: 이번 소스 목록에 없음 → Untracked / 목록에 있으나 API가 반환하지 않음 → Unavailable / 목록에 있고 반환됨 → Available. 세 조건은 겹치지 않는다.
 현재 `status`와 다를 때만 append하므로 같은 날 재실행은 중복 행을 만들지 않는다.
 
-### `video_stats_daily` — 통계 시계열 (append-only)
+### `video_stats_history` — 통계 시계열 (append-only)
 
-video_id + snapshot_date를 키로 view/like/comment count를 기록하고, 그 행을 마지막으로 쓴 `run_id`를 가진다. 실제 수집 시각은 `collection_runs.started_at`으로 알 수 있다(같은 날 강제 재수집이 있었다면 그 날 값은 재수집 시각 기준). 차트/시각화의 원천 데이터.
+video_id + run_id를 키로, 성공한 run마다 반환된 영상의 view/like/comment count를 한 행씩 기록한다. 각 행의 시각은 그 run의 `collection_runs.started_at`이다. 한 번 쓴 행은 바꾸지 않으므로, 언제 몇 번을 수집하든 run마다 별개의 점으로 남는다. 차트/시각화의 원천 데이터.
 
-### `channels` / `channel_metadata_history` / `channel_status_history` / `channel_stats_daily`
+### `channels` / `channel_metadata_history` / `channel_status_history` / `channel_stats_history`
 
 영상 쪽과 동일한 방식. 다만 채널의 Untracked는 "이번 수집에서 참조하는 영상이 없음", Unavailable은 "참조되었으나 API가 반환하지 않음"을 뜻한다.
 
@@ -103,8 +103,7 @@ video_id + snapshot_date를 키로 view/like/comment count를 기록하고, 그 
    - 직전 `Succeeded` run 대비 API가 반환한 영상 수가 같은 비율 미만으로 감소(대량 Unavailable 방지)
    - 의도적인 대량 제외는 `--collect-now --allow-shrink`로 1회 우회한다.
 3. **Apply** — DB만, 네트워크 없음, 단일 트랜잭션
-   - 수집 결과와 기존 행을 비교해 영상 → 채널 순으로 반영: 정적 필드 변경 시 metadata_history append, 통계는 현재 상태 갱신 + `*_stats_daily` upsert, 상태 판정 결과가 현재 `status`와 다르면 status_history append
-   - 오늘자 `*_stats_daily` 중 이번에 반환되지 않은 항목(소스에서 빠졌거나 조회 실패한 항목)의 행을 삭제 — 같은 날 재실행 시에만 발생
+   - 수집 결과와 기존 행을 비교해 영상 → 채널 순으로 반영: 정적 필드 변경 시 metadata_history append, 통계는 현재 상태 갱신 + `*_stats_history` append, 상태 판정 결과가 현재 `status`와 다르면 status_history append
    - 반영과 상태 적용은 서로의 결과에 기대지 않으므로 호출 순서에 무관하다. 모든 쓰기는 마지막에 한 번 저장한다.
    - run을 `Succeeded`로 갱신
    - 기존 행은 묶음 단위로 미리 읽어 항목별 조회(N+1)를 피한다.
@@ -124,6 +123,8 @@ Apply는 입력(수집 결과 + DB)에 대해 결정적이므로 네트워크 �
 
 영상·채널마다 현재 상태, 통계 시계열, 메타데이터 이력, 상태 이력을 따로 노출하고, run 기록과 상태 점검을 더한다. 경로와 파라미터는 [README](README.md#api-엔드포인트)의 표를 따른다.
 
+통계 시계열은 run마다 한 항목을 수집 시각(run의 `started_at`)순으로 돌려준다. `from`/`to`는 KST 날짜이며, run이 시작한 시각이 그 날짜 범위 안인 항목을 고른다.
+
 `GET /changes?from=&to=`는 run `from` 초과 `to` 이하에서 일어난 변경 기록을 대상별로 묶어 시간순으로 돌려준다. 이력은 메타데이터 전체를 복제하고 run이 변경을 감지할 때만 남으므로, 범위 안의 이력을 같은 대상의 바로 앞 이력과 차례로 비교하면 빠짐없는 기록이 된다. 변경 필드는 저장하지 않고 조회 시점에 계산한다. 범위 안에서 바뀌었다가 되돌아온 값도 두 변경으로 모두 담는다.
 
 - 대상마다 범위 안에서 바뀐 필드의 값을 시점 목록(`timeline`)으로 나열한다. 첫 항목은 시작 상태로, 범위 전부터 기록하던 대상은 run `from` 시점의 값, 범위 안에서 처음 기록한 대상은 처음 기록한 값이다. 이후 항목은 변경이 있었던 run마다 그 run에서 바뀐 필드의 새 값만 담는다. 값이 한 번씩만 나오므로 어떤 변경의 이전 값은 바로 앞 항목에서 읽는다. 같은 run에서 함께 바뀐 필드는 한 항목에 묶인다.
@@ -133,7 +134,7 @@ Apply는 입력(수집 결과 + DB)에 대해 결정적이므로 네트워크 �
 - 영상의 `channelTitle`은 비교하지 않는다. 채널 메타데이터 변경과 겹쳐, 채널 이름 하나가 바뀌면 그 채널의 영상마다 변경이 생기기 때문이다. 이력과 run의 메타데이터 변경 수는 채널 제목 변경도 포함한다.
 - 대상을 처음 기록할 때의 메타데이터와 상태는 변경으로 보지 않고, 범위 안에서 처음 기록한 대상을 `isNew`로 표시한다. 처음 기록되지도, 바뀌지도 않은 대상은 담지 않는다.
 - run 하나의 변경은 `from = runId - 1`, `to = runId`로 본다.
-- 통계(조회수 등)는 담지 않는다. 같은 날 다시 수집하면 덮어쓰여 run 기준 값이 고정되지 않으므로, 증감은 날짜 기준의 통계 시계열로 본다.
+- 통계(조회수 등)는 담지 않는다. 통계는 run마다 거의 늘 바뀌어 담으면 모든 대상이 매번 변경으로 잡히므로, 증감은 통계 시계열로 본다.
 
 `GET /health`는 가장 최근에 지난 예정 시각의 날짜에 대해 `Succeeded` run이 있는지 본다. 정상 200, 아니면 503.
 

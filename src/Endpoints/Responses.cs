@@ -74,27 +74,28 @@ public sealed record VideoResponse(
 }
 
 /// <summary>
-/// GET /videos/{videoId}/history의 항목인 영상 일일 통계입니다.
+/// GET /videos/{videoId}/history의 항목인 run 하나의 영상 통계입니다.
 /// </summary>
-/// <param name="SnapshotDate">스냅숏 날짜(KST).</param>
+/// <param name="CollectedAt">이 통계를 수집한 run의 시작 UTC 시각.</param>
 /// <param name="ViewCount">조회수.</param>
 /// <param name="LikeCount">좋아요 수.</param>
 /// <param name="CommentCount">댓글 수.</param>
-/// <param name="RunId">이 행을 마지막으로 쓴 run의 ID.</param>
+/// <param name="RunId">이 통계를 수집한 run의 ID.</param>
 public sealed record VideoStatsResponse(
-    DateOnly SnapshotDate,
+    DateTime CollectedAt,
     long? ViewCount,
     long? LikeCount,
     long? CommentCount,
     int RunId)
 {
     /// <summary>
-    /// 영상 일일 통계 엔티티를 응답으로 바꿉니다.
+    /// 영상 통계 이력 엔티티를 응답으로 바꿉니다.
     /// </summary>
-    /// <param name="stats">영상 일일 통계 엔티티.</param>
-    /// <returns>영상 일일 통계 응답.</returns>
-    public static VideoStatsResponse From(VideoStatsDaily stats) =>
-        new(stats.SnapshotDate, stats.ViewCount, stats.LikeCount, stats.CommentCount, stats.RunId);
+    /// <param name="stats">영상 통계 이력 엔티티.</param>
+    /// <param name="collectedAt">그 통계를 수집한 run의 시작 UTC 시각.</param>
+    /// <returns>영상 통계 응답.</returns>
+    public static VideoStatsResponse From(VideoStatsHistory stats, DateTime collectedAt) =>
+        new(collectedAt, stats.ViewCount, stats.LikeCount, stats.CommentCount, stats.RunId);
 }
 
 /// <summary>
@@ -195,27 +196,28 @@ public sealed record ChannelResponse(
 }
 
 /// <summary>
-/// GET /channels/{channelId}/history의 항목인 채널 일일 통계입니다.
+/// GET /channels/{channelId}/history의 항목인 run 하나의 채널 통계입니다.
 /// </summary>
-/// <param name="SnapshotDate">스냅숏 날짜(KST).</param>
+/// <param name="CollectedAt">이 통계를 수집한 run의 시작 UTC 시각.</param>
 /// <param name="SubscriberCount">구독자 수.</param>
 /// <param name="ViewCount">채널 전체 조회수.</param>
 /// <param name="VideoCount">채널에 올라온 영상 수.</param>
-/// <param name="RunId">이 행을 마지막으로 쓴 run의 ID.</param>
+/// <param name="RunId">이 통계를 수집한 run의 ID.</param>
 public sealed record ChannelStatsResponse(
-    DateOnly SnapshotDate,
+    DateTime CollectedAt,
     long? SubscriberCount,
     long? ViewCount,
     long? VideoCount,
     int RunId)
 {
     /// <summary>
-    /// 채널 일일 통계 엔티티를 응답으로 바꿉니다.
+    /// 채널 통계 이력 엔티티를 응답으로 바꿉니다.
     /// </summary>
-    /// <param name="stats">채널 일일 통계 엔티티.</param>
-    /// <returns>채널 일일 통계 응답.</returns>
-    public static ChannelStatsResponse From(ChannelStatsDaily stats) =>
-        new(stats.SnapshotDate, stats.SubscriberCount, stats.ViewCount, stats.VideoCount, stats.RunId);
+    /// <param name="stats">채널 통계 이력 엔티티.</param>
+    /// <param name="collectedAt">그 통계를 수집한 run의 시작 UTC 시각.</param>
+    /// <returns>채널 통계 응답.</returns>
+    public static ChannelStatsResponse From(ChannelStatsHistory stats, DateTime collectedAt) =>
+        new(collectedAt, stats.SubscriberCount, stats.ViewCount, stats.VideoCount, stats.RunId);
 }
 
 /// <summary>

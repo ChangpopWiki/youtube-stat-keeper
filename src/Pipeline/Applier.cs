@@ -55,12 +55,9 @@ public class Applier(
     {
         await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        // 영상과 채널을 반영합니다. 오늘자 통계는 이번에 반환된 대상의 것만 남습니다.
+        // 영상과 채널을 반영하고, 이번에 반환된 대상마다 통계 이력을 남깁니다.
         UpsertResult videos = await videoWriter.UpsertAsync(fetchResult.Videos, run, cancellationToken);
         UpsertResult channels = await channelWriter.UpsertAsync(fetchResult.Channels, run, cancellationToken);
-        int removedStats = videos.RemovedStatsCount + channels.RemovedStatsCount;
-        if (removedStats > 0)
-            logger.LogInformation("이번에 반환되지 않은 대상의 오늘자 통계 행 {Count}개를 제거했습니다.", removedStats);
 
         // 수집 결과가 정한 추적 상태를 적용합니다. 정해지지 않은 대상은 추적 제외가 됩니다.
         StatusChanges videoStatuses = await videoWriter.ApplyStatusesAsync(fetchResult.VideoStatuses, run, cancellationToken);

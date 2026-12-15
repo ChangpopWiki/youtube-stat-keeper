@@ -1,9 +1,9 @@
 namespace YoutubeStatKeeper.Service.Models;
 
 /// <summary>
-/// 영상 통계의 하루 스냅숏 행입니다.
+/// 성공한 run마다 영상 하나에 한 행씩 남기는 통계 이력 행입니다. 한 번 쓴 행은 바꾸지 않습니다.
 /// </summary>
-public class VideoStatsDaily : IDailyStats
+public class VideoStatsHistory
 {
     /// <summary>
     /// 대상 영상 ID를 가져오거나 설정합니다.
@@ -11,9 +11,9 @@ public class VideoStatsDaily : IDailyStats
     public required string VideoId { get; set; }
 
     /// <summary>
-    /// 스냅숏 날짜(KST)를 가져오거나 설정합니다.
+    /// 이 통계를 수집한 run의 ID를 가져오거나 설정합니다.
     /// </summary>
-    public required DateOnly SnapshotDate { get; set; }
+    public required int RunId { get; set; }
 
     /// <summary>
     /// 조회수를 가져오거나 설정합니다.
@@ -31,15 +31,7 @@ public class VideoStatsDaily : IDailyStats
     public long? CommentCount { get; set; }
 
     /// <summary>
-    /// 이 행을 마지막으로 쓴 run의 ID를 가져오거나 설정합니다.
-    /// </summary>
-    public required int RunId { get; set; }
-
-    /// <summary>
     /// 대상 영상을 가져오거나 설정합니다.
     /// </summary>
     public Video? Video { get; set; }
-
-    /// <inheritdoc/>
-    string IDailyStats.TrackedId => VideoId;
 }

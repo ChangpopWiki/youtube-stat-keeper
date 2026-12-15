@@ -6,7 +6,7 @@ using YoutubeStatKeeper.Service.Models;
 namespace YoutubeStatKeeper.Service.Data;
 
 /// <summary>
-/// 수집 run, 영상·채널과 그 이력·일일 통계를 담는 SQLite DB 컨텍스트입니다.
+/// 수집 run, 영상·채널과 그 메타데이터·상태·통계 이력을 담는 SQLite DB 컨텍스트입니다.
 /// </summary>
 /// <param name="options">DB 컨텍스트 옵션.</param>
 public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
@@ -32,9 +32,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<VideoMetadataHistory> VideoMetadataHistories => Set<VideoMetadataHistory>();
 
     /// <summary>
-    /// 영상 일일 통계 테이블을 가져옵니다.
+    /// 영상 통계 이력 테이블을 가져옵니다.
     /// </summary>
-    public DbSet<VideoStatsDaily> VideoStatsDailies => Set<VideoStatsDaily>();
+    public DbSet<VideoStatsHistory> VideoStatsHistories => Set<VideoStatsHistory>();
 
     /// <summary>
     /// 영상 상태 이력 테이블을 가져옵니다.
@@ -52,9 +52,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<ChannelMetadataHistory> ChannelMetadataHistories => Set<ChannelMetadataHistory>();
 
     /// <summary>
-    /// 채널 일일 통계 테이블을 가져옵니다.
+    /// 채널 통계 이력 테이블을 가져옵니다.
     /// </summary>
-    public DbSet<ChannelStatsDaily> ChannelStatsDailies => Set<ChannelStatsDaily>();
+    public DbSet<ChannelStatsHistory> ChannelStatsHistories => Set<ChannelStatsHistory>();
 
     /// <summary>
     /// 채널 상태 이력 테이블을 가져옵니다.
@@ -160,14 +160,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasIndex(e => e.VideoId);
         });
 
-        // 영상 일일 통계 테이블을 설정합니다.
-        modelBuilder.Entity<VideoStatsDaily>(entity =>
+        // 영상 통계 이력 테이블을 설정합니다. 키가 영상 ID로 시작하므로 영상별 조회에 따로 인덱스를 두지 않습니다.
+        modelBuilder.Entity<VideoStatsHistory>(entity =>
         {
             // 테이블과 컬럼을 매핑합니다.
-            entity.ToTable("video_stats_daily");
-            entity.HasKey(e => new { e.VideoId, e.SnapshotDate });
+            entity.ToTable("video_stats_history");
+            entity.HasKey(e => new { e.VideoId, e.RunId });
             entity.Property(e => e.VideoId).HasColumnName("video_id").HasMaxLength(VideoIdMaxLength);
-            entity.Property(e => e.SnapshotDate).HasColumnName("snapshot_date");
             entity.Property(e => e.ViewCount).HasColumnName("view_count");
             entity.Property(e => e.LikeCount).HasColumnName("like_count");
             entity.Property(e => e.CommentCount).HasColumnName("comment_count");
@@ -178,9 +177,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .WithMany()
                 .HasForeignKey(e => e.VideoId)
                 .OnDelete(DeleteBehavior.Cascade);
-
-            // 날짜별 조회용 인덱스를 둡니다.
-            entity.HasIndex(e => e.SnapshotDate);
         });
 
         // 영상 상태 이력 테이블을 설정합니다.
@@ -243,14 +239,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasIndex(e => e.ChannelId);
         });
 
-        // 채널 일일 통계 테이블을 설정합니다.
-        modelBuilder.Entity<ChannelStatsDaily>(entity =>
+        // 채널 통계 이력 테이블을 설정합니다. 키가 채널 ID로 시작하므로 채널별 조회에 따로 인덱스를 두지 않습니다.
+        modelBuilder.Entity<ChannelStatsHistory>(entity =>
         {
             // 테이블과 컬럼을 매핑합니다.
-            entity.ToTable("channel_stats_daily");
-            entity.HasKey(e => new { e.ChannelId, e.SnapshotDate });
+            entity.ToTable("channel_stats_history");
+            entity.HasKey(e => new { e.ChannelId, e.RunId });
             entity.Property(e => e.ChannelId).HasColumnName("channel_id").HasMaxLength(ChannelIdMaxLength);
-            entity.Property(e => e.SnapshotDate).HasColumnName("snapshot_date");
             entity.Property(e => e.SubscriberCount).HasColumnName("subscriber_count");
             entity.Property(e => e.ViewCount).HasColumnName("view_count");
             entity.Property(e => e.VideoCount).HasColumnName("video_count");
@@ -261,9 +256,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 .WithMany()
                 .HasForeignKey(e => e.ChannelId)
                 .OnDelete(DeleteBehavior.Cascade);
-
-            // 날짜별 조회용 인덱스를 둡니다.
-            entity.HasIndex(e => e.SnapshotDate);
         });
 
         // 채널 상태 이력 테이블을 설정합니다.

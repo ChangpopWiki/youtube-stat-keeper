@@ -108,6 +108,33 @@ internal static class PipelineFixtures
     }
 
     /// <summary>
+    /// 새 run을 시작해 대상을 반영하고 저장한 뒤 그 run을 성공으로 끝냅니다.
+    /// 실행 중인 run은 하나만 둘 수 있으므로, 다음 run을 시작하기 전에 끝내 둡니다.
+    /// </summary>
+    /// <typeparam name="TEntity">대상의 현재 상태 행.</typeparam>
+    /// <typeparam name="TDto">API가 반환한 대상 데이터.</typeparam>
+    /// <typeparam name="TMetadata">대상의 메타데이터.</typeparam>
+    /// <param name="dbContext">DB 컨텍스트. 기록기와 같은 컨텍스트여야 합니다.</param>
+    /// <param name="writer">기록기.</param>
+    /// <param name="dtos">반영할 대상.</param>
+    /// <returns>반영 결과.</returns>
+    public static async Task<UpsertResult> UpsertInNewRunAsync<TEntity, TDto, TMetadata>(
+        AppDbContext dbContext, TrackedWriter<TEntity, TDto, TMetadata> writer, params TDto[] dtos)
+        where TEntity : class, ITrackedEntity<TMetadata>
+        where TDto : IYouTubeResource<TMetadata>
+        where TMetadata : notnull, IEquatable<TMetadata>
+    {
+        // 새 run에서 반영합니다.
+        Run run = await SeedRunningRunAsync(dbContext);
+        UpsertResult result = await writer.UpsertAsync(dtos, run, CancellationToken.None);
+
+        // 다음 run을 시작할 수 있게 이번 run을 끝내고 저장합니다.
+        run.Status = RunStatus.Succeeded;
+        await dbContext.SaveChangesAsync();
+        return result;
+    }
+
+    /// <summary>
     /// 주어진 DB 컨텍스트를 쓰는 run 저장소를 만듭니다.
     /// </summary>
     /// <param name="dbContext">run 저장소가 쓸 DB 컨텍스트.</param>

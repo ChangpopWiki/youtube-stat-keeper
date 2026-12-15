@@ -35,7 +35,7 @@ public class VideoWriterTests : IDisposable
         CommentCount: 3);
 
     /// <summary>
-    /// 메타데이터가 같으면 이력을 더하지 않고 통계만 갱신하는지 확인합니다.
+    /// 메타데이터가 같으면 메타데이터 이력을 더하지 않고, 통계는 새 값으로 갱신하며 run마다 통계 이력을 남기는지 확인합니다.
     /// </summary>
     [Test]
     public async Task UpsertAsync_SameMetadata_DoesNotAppendHistory()
@@ -43,21 +43,20 @@ public class VideoWriterTests : IDisposable
         // Arrange
         // 영상을 한 번 반영해 둡니다.
         await using AppDbContext dbContext = database.CreateContext();
-        Run run = await SeedRunningRunAsync(dbContext);
         var writer = new VideoWriter(dbContext, TimeProvider.System);
-        await writer.UpsertAsync([BaseVideoDto()], run, CancellationToken.None);
-        await dbContext.SaveChangesAsync();
+        await UpsertInNewRunAsync(dbContext, writer, BaseVideoDto());
 
         // Act
-        // 조회수만 바꿔 다시 반영합니다.
-        UpsertResult second = await writer.UpsertAsync([BaseVideoDto() with { ViewCount = 999 }], run, CancellationToken.None);
-        await dbContext.SaveChangesAsync();
+        // 다음 run에서 조회수만 바꿔 반영합니다.
+        UpsertResult second = await UpsertInNewRunAsync(dbContext, writer, BaseVideoDto() with { ViewCount = 999 });
 
         // Assert
-        // 변경으로 세지 않고, 이력은 하나, 통계는 새 값이어야 합니다.
-        await Assert.That(second).IsEqualTo(new UpsertResult(NewCount: 0, MetadataChangeCount: 0, RemovedStatsCount: 0));
+        // 변경으로 세지 않고, 메타데이터 이력은 하나, 현재 통계는 새 값, 통계 이력은 run마다 하나씩이어야 합니다.
+        await Assert.That(second).IsEqualTo(new UpsertResult(NewCount: 0, MetadataChangeCount: 0));
         await Assert.That(await dbContext.VideoMetadataHistories.CountAsync()).IsEqualTo(1);
-        await Assert.That((await dbContext.VideoStatsDailies.SingleAsync()).ViewCount).IsEqualTo(999);
+        await Assert.That((await dbContext.Videos.SingleAsync()).ViewCount).IsEqualTo(999);
+        List<long?> viewCounts = await dbContext.VideoStatsHistories.OrderBy(s => s.RunId).Select(s => s.ViewCount).ToListAsync();
+        await Assert.That(string.Join(",", viewCounts)).IsEqualTo("1,999");
     }
 
     /// <summary>
@@ -69,23 +68,20 @@ public class VideoWriterTests : IDisposable
         // Arrange
         // 공개 상태가 public인 영상을 반영해 둡니다.
         await using AppDbContext dbContext = database.CreateContext();
-        Run run = await SeedRunningRunAsync(dbContext);
         var writer = new VideoWriter(dbContext, TimeProvider.System);
         VideoDto dto = BaseVideoDto();
-        UpsertResult first = await writer.UpsertAsync(
-            [dto with { Metadata = dto.Metadata with { PrivacyStatus = "public" } }], run, CancellationToken.None);
-        await dbContext.SaveChangesAsync();
+        UpsertResult first = await UpsertInNewRunAsync(
+            dbContext, writer, dto with { Metadata = dto.Metadata with { PrivacyStatus = "public" } });
 
         // Act
-        // 공개 상태만 unlisted로 바꿔 다시 반영합니다.
-        UpsertResult second = await writer.UpsertAsync(
-            [dto with { Metadata = dto.Metadata with { PrivacyStatus = "unlisted" } }], run, CancellationToken.None);
-        await dbContext.SaveChangesAsync();
+        // 다음 run에서 공개 상태만 unlisted로 바꿔 반영합니다.
+        UpsertResult second = await UpsertInNewRunAsync(
+            dbContext, writer, dto with { Metadata = dto.Metadata with { PrivacyStatus = "unlisted" } });
 
         // Assert
         // 처음엔 추가, 다음엔 변경으로 세고, 이력 두 개와 최신 값이 남아야 합니다.
         await Assert.That(first.NewCount).IsEqualTo(1);
-        await Assert.That(second).IsEqualTo(new UpsertResult(NewCount: 0, MetadataChangeCount: 1, RemovedStatsCount: 0));
+        await Assert.That(second).IsEqualTo(new UpsertResult(NewCount: 0, MetadataChangeCount: 1));
         await using AppDbContext verifyContext = database.CreateContext();
         List<VideoMetadataHistory> history = await verifyContext.VideoMetadataHistories.OrderBy(h => h.Id).ToListAsync();
         await Assert.That(history.Count).IsEqualTo(2);
@@ -171,15 +167,17 @@ public class VideoWriterTests : IDisposable
     public async Task ApplyStatusesAsync_BeforeUpsertWithoutSaving_SameResultAsAfter()
     {
         // Arrange
-        // 이용 불가인 기존 영상 vid1을 만들어 둡니다. vid2는 아직 없습니다.
+        // 앞선 run에서 이용 불가가 된 기존 영상 vid1을 만들어 두고 새 run을 시작합니다. vid2는 아직 없습니다.
         await using AppDbContext dbContext = database.CreateContext();
-        Run run = await SeedRunningRunAsync(dbContext);
+        Run earlierRun = await SeedRunningRunAsync(dbContext);
         var writer = new VideoWriter(dbContext, TimeProvider.System);
-        await writer.UpsertAsync([BaseVideoDto()], run, CancellationToken.None);
+        await writer.UpsertAsync([BaseVideoDto()], earlierRun, CancellationToken.None);
         await dbContext.SaveChangesAsync();
         await writer.ApplyStatusesAsync(
-            new Dictionary<string, TrackingStatus> { ["vid1"] = TrackingStatus.Unavailable }, run, CancellationToken.None);
+            new Dictionary<string, TrackingStatus> { ["vid1"] = TrackingStatus.Unavailable }, earlierRun, CancellationToken.None);
+        earlierRun.Status = RunStatus.Succeeded;
         await dbContext.SaveChangesAsync();
+        Run run = await SeedRunningRunAsync(dbContext);
 
         // Act
         // 두 영상의 상태를 먼저 정하고, 저장하지 않은 채 반영한 뒤 한 번에 저장합니다.

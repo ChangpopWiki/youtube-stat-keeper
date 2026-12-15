@@ -6,15 +6,15 @@ namespace YoutubeStatKeeper.Service.Pipeline;
 
 /// <summary>
 /// 영상 쪽 DB 쓰기를 모두 맡는 기록기입니다.
-/// 반영 규칙은 <see cref="TrackedWriter{TEntity, TStats, TDto, TMetadata}"/>에 있고, 여기에는 영상의 필드 매핑만 둡니다.
+/// 반영 규칙은 <see cref="TrackedWriter{TEntity, TDto, TMetadata}"/>에 있고, 여기에는 영상의 필드 매핑만 둡니다.
 /// </summary>
 /// <param name="dbContext">쓰기를 모을 DB 컨텍스트. 저장은 호출자가 합니다.</param>
 /// <param name="time">갱신 시각에 쓰는 시계.</param>
 public class VideoWriter(AppDbContext dbContext, TimeProvider time)
-    : TrackedWriter<Video, VideoStatsDaily, VideoDto, VideoMetadata>(dbContext, time)
+    : TrackedWriter<Video, VideoDto, VideoMetadata>(dbContext, time)
 {
     /// <summary>
-    /// 기록기가 DB 쿼리에서 ID 속성을 가리킬 때 읽으며, 여기서는 영상 행과 영상 일일 통계 행이 함께 쓰는 ID 속성의 이름을 가져옵니다.
+    /// 기록기가 DB 쿼리에서 ID 속성을 가리킬 때 읽으며, 여기서는 영상 행의 ID 속성 이름을 가져옵니다.
     /// </summary>
     protected override string KeyName => nameof(Video.VideoId);
 
@@ -38,25 +38,19 @@ public class VideoWriter(AppDbContext dbContext, TimeProvider time)
     }
 
     /// <summary>
-    /// 기록기가 오늘자 통계 행이 없을 때 호출하며, 여기서는 ID·스냅숏 날짜·run만 채운 영상 일일 통계 행을 만듭니다.
+    /// 기록기가 영상마다 이번 run의 통계를 남길 때 호출하며, 여기서는 조회수·좋아요 수·댓글 수를 담은 영상 통계 이력 행을 만듭니다.
     /// </summary>
     /// <param name="dto">통계를 기록할 영상.</param>
     /// <param name="run">이번 run.</param>
-    /// <returns>새 영상 일일 통계 행.</returns>
-    protected override VideoStatsDaily NewStats(VideoDto dto, Run run) =>
-        new() { VideoId = dto.VideoId, SnapshotDate = run.SnapshotDate, RunId = run.Id };
-
-    /// <summary>
-    /// 기록기가 오늘자 통계를 쓸 때 호출하며, 여기서는 조회수·좋아요 수·댓글 수를 영상 일일 통계 행에 옮깁니다.
-    /// </summary>
-    /// <param name="stats">대상 영상 일일 통계 행.</param>
-    /// <param name="dto">API가 반환한 영상.</param>
-    protected override void CopyDailyStats(VideoStatsDaily stats, VideoDto dto)
+    /// <returns>새 영상 통계 이력 행.</returns>
+    protected override object NewStatsHistory(VideoDto dto, Run run) => new VideoStatsHistory
     {
-        stats.ViewCount = dto.ViewCount;
-        stats.LikeCount = dto.LikeCount;
-        stats.CommentCount = dto.CommentCount;
-    }
+        VideoId = dto.VideoId,
+        RunId = run.Id,
+        ViewCount = dto.ViewCount,
+        LikeCount = dto.LikeCount,
+        CommentCount = dto.CommentCount
+    };
 
     /// <summary>
     /// 기록기가 영상을 추가하거나 메타데이터가 바뀌었을 때 호출하며, 여기서는 영상 메타데이터 이력 행을 만듭니다.

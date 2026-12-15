@@ -131,26 +131,31 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// 일일 통계를 날짜 오름차순으로 돌려주고 from/to로 좁히는지 확인합니다.
+    /// 통계를 run마다 수집 시각 오름차순으로 돌려주고, from/to를 run 시작 시각의 KST 날짜로 좁히는지 확인합니다.
     /// </summary>
     [Test]
-    public async Task GetVideoHistory_FromTo_FiltersAndOrdersAscending()
+    public async Task GetVideoHistory_FromTo_FiltersByKstStartAndOrdersAscending()
     {
         // Arrange
-        // 날짜를 섞어 4일치 통계를 넣습니다.
+        // KST 10월 2일에 두 번, 그 앞뒤 날짜에 한 번씩 수집한 통계를 순서를 섞어 넣습니다.
+        // 10월 2일 23:30과 10월 3일 00:30(KST)은 UTC로는 같은 날이라 날짜 경계를 KST로 가르는지도 봅니다.
+        DateTime[] startedAtKst =
+        [
+            new(2026, 10, 1, 9, 0, 0),
+            new(2026, 10, 2, 9, 0, 0),
+            new(2026, 10, 2, 23, 30, 0),
+            new(2026, 10, 3, 0, 30, 0),
+            new(2026, 10, 4, 9, 0, 0),
+        ];
         await using var factory = new ApiFactory();
         await factory.SeedAsync(dbContext =>
         {
-            dbContext.Runs.Add(NewRun(new DateOnly(2026, 10, 1), Published));
+            foreach (DateTime kst in startedAtKst)
+                dbContext.Runs.Add(NewRun(DateOnly.FromDateTime(kst), KstDate.KstToUtc(kst)));
             dbContext.Videos.Add(new Video { VideoId = "v1", Metadata = MinimalMetadata, UpdatedAt = DateTime.UtcNow });
-            foreach (int day in new[] { 3, 1, 2, 4 })
-                dbContext.VideoStatsDailies.Add(new VideoStatsDaily
-                {
-                    VideoId = "v1",
-                    SnapshotDate = new DateOnly(2026, 10, day),
-                    ViewCount = day * 10,
-                    RunId = 1,
-                });
+            foreach (int runId in new[] { 3, 1, 5, 2, 4 })
+                dbContext.VideoStatsHistories.Add(
+                    new VideoStatsHistory { VideoId = "v1", RunId = runId, ViewCount = runId * 10 });
             return Task.CompletedTask;
         });
         HttpClient client = factory.CreateClient();
@@ -161,13 +166,13 @@ public class ApiEndpointTests
         JsonElement ranged = await GetJsonAsync(client, "/videos/v1/history?from=2026-10-02&to=2026-10-03");
 
         // Assert
-        // 전체는 날짜순 4건, 범위는 이틀치여야 합니다.
-        await Assert.That(all.GetArrayLength()).IsEqualTo(4);
-        await Assert.That(all[0].GetProperty("snapshotDate").GetString()).IsEqualTo("2026-10-01");
-        await Assert.That(all[0].GetProperty("runId").GetInt32()).IsEqualTo(1);
+        // 전체는 수집 시각순 5건이고, 범위는 KST 10월 2일의 두 건과 3일의 한 건이어야 합니다.
+        await Assert.That(string.Join(",", all.EnumerateArray().Select(e => e.GetProperty("runId").GetInt32())))
+            .IsEqualTo("1,2,3,4,5");
+        await Assert.That(all[0].GetProperty("collectedAt").GetString()).IsEqualTo("2026-10-01T00:00:00Z");
         await Assert.That(all[0].GetProperty("viewCount").GetInt64()).IsEqualTo(10L);
-        await Assert.That(ranged.EnumerateArray().Select(e => e.GetProperty("snapshotDate").GetString()).ToArray())
-            .IsEquivalentTo(new string?[] { "2026-10-02", "2026-10-03" });
+        await Assert.That(string.Join(",", ranged.EnumerateArray().Select(e => e.GetProperty("runId").GetInt32())))
+            .IsEqualTo("2,3,4");
     }
 
     /// <summary>

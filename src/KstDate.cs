@@ -30,6 +30,13 @@ internal static class KstDate
     /// <param name="utc">UTC 시각.</param>
     /// <returns>KST 날짜.</returns>
     public static DateOnly DateOf(DateTime utc) => DateOnly.FromDateTime(UtcToKst(utc));
+
+    /// <summary>
+    /// KST 날짜가 시작하는 시각(그날 KST 자정)을 UTC로 구합니다.
+    /// </summary>
+    /// <param name="kstDate">KST 날짜.</param>
+    /// <returns>Kind가 UTC인 시각.</returns>
+    public static DateTime StartUtcOf(DateOnly kstDate) => KstToUtc(kstDate.ToDateTime(TimeOnly.MinValue));
 }
 
 /// <summary>

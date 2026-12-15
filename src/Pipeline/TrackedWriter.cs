@@ -7,39 +7,37 @@ namespace YoutubeStatKeeper.Service.Pipeline;
 
 /// <summary>
 /// 추적 대상 한 종류(영상 또는 채널)의 DB 쓰기를 모두 맡는 기록기의 공통 바탕입니다.
-/// 상태가 바뀔 때마다 상태 이력을, 메타데이터가 바뀔 때마다 메타데이터 이력을 남기는 규칙을 여기 한 곳에 두고,
-/// 종류마다 다른 필드 매핑만 파생 클래스가 채웁니다.
+/// 상태가 바뀔 때마다 상태 이력을, 메타데이터가 바뀔 때마다 메타데이터 이력을, run마다 통계 이력을 남기는 규칙을
+/// 여기 한 곳에 두고, 종류마다 다른 필드 매핑만 파생 클래스가 채웁니다.
 /// </summary>
 /// <typeparam name="TEntity">대상의 현재 상태 행.</typeparam>
-/// <typeparam name="TStats">대상의 일일 통계 행.</typeparam>
 /// <typeparam name="TDto">API가 반환한 대상 데이터.</typeparam>
 /// <typeparam name="TMetadata">대상의 메타데이터. 값으로 비교해 변경 여부를 판단합니다.</typeparam>
 /// <param name="dbContext">쓰기를 모을 DB 컨텍스트. 저장은 호출자가 합니다.</param>
 /// <param name="time">갱신 시각에 쓰는 시계.</param>
-public abstract class TrackedWriter<TEntity, TStats, TDto, TMetadata>(AppDbContext dbContext, TimeProvider time)
+public abstract class TrackedWriter<TEntity, TDto, TMetadata>(AppDbContext dbContext, TimeProvider time)
     where TEntity : class, ITrackedEntity<TMetadata>
-    where TStats : class, IDailyStats
     where TDto : IYouTubeResource<TMetadata>
     where TMetadata : notnull, IEquatable<TMetadata>
 {
     /// <summary>
-    /// 현재 상태 행과 일일 통계 행이 함께 쓰는 ID 속성의 이름을 가져옵니다.
+    /// 현재 상태 행의 ID 속성 이름을 가져옵니다.
     /// 종류마다 ID 속성 이름이 달라, DB 쿼리에서는 이 이름으로 속성을 가리킵니다.
     /// </summary>
     protected abstract string KeyName { get; }
 
     /// <summary>
-    /// API가 반환한 대상을 추가하거나 갱신하고, 오늘자 통계를 이번에 반환된 대상의 것만 남게 맞춥니다.
+    /// API가 반환한 대상을 추가하거나 갱신하고, 대상마다 이번 run의 통계 이력을 남깁니다.
     /// 추적 상태는 바꾸지 않습니다(새 대상만 Available로 추가합니다). 상태는 <see cref="ApplyStatusesAsync"/>가 정합니다.
     /// </summary>
     /// <param name="dtos">API가 반환한 대상.</param>
     /// <param name="run">이번 run.</param>
     /// <param name="cancellationToken">취소 토큰.</param>
-    /// <returns>추가·메타데이터 변경·오늘자 통계 제거 집계.</returns>
+    /// <returns>추가·메타데이터 변경 집계.</returns>
     public async Task<UpsertResult> UpsertAsync(IReadOnlyList<TDto> dtos, Run run, CancellationToken cancellationToken)
     {
-        // 기존 행과 오늘자 통계를 한꺼번에 읽어 둡니다.
-        var (entities, todayStats) = await LoadExistingAsync(dtos, run.SnapshotDate, cancellationToken);
+        // 기존 행을 한꺼번에 읽어 둡니다.
+        Dictionary<string, TEntity> entities = await LoadExistingAsync(dtos, cancellationToken);
         int newCount = 0;
         int metadataChangeCount = 0;
 
@@ -60,16 +58,11 @@ public abstract class TrackedWriter<TEntity, TStats, TDto, TMetadata>(AppDbConte
                 newCount++;
             }
 
-            // 오늘자 통계를 씁니다.
-            UpsertStats(todayStats, dto, run);
+            // 이번 run의 통계 이력을 남깁니다.
+            dbContext.Add(NewStatsHistory(dto, run));
         }
 
-        // 이번에 반환되지 않은 대상의 오늘자 통계를 지웁니다(같은 날 다시 수집했을 때만 남아 있습니다).
-        HashSet<string> returnedIds = dtos.Select(d => d.Id).ToHashSet();
-        List<TStats> staleStats = todayStats.Values.Where(s => returnedIds.Contains(s.TrackedId) is false).ToList();
-        dbContext.RemoveRange(staleStats);
-
-        return new UpsertResult(newCount, metadataChangeCount, staleStats.Count);
+        return new UpsertResult(newCount, metadataChangeCount);
     }
 
     /// <summary>
@@ -116,19 +109,12 @@ public abstract class TrackedWriter<TEntity, TStats, TDto, TMetadata>(AppDbConte
     protected abstract void CopyCurrentStats(TEntity entity, TDto dto);
 
     /// <summary>
-    /// ID·스냅숏 날짜·run만 채운 새 일일 통계 행을 만듭니다. 통계 값은 호출한 쪽이 채웁니다.
+    /// 대상의 통계 이력 행을 만듭니다.
     /// </summary>
     /// <param name="dto">통계를 기록할 대상.</param>
     /// <param name="run">이번 run.</param>
-    /// <returns>새 일일 통계 행.</returns>
-    protected abstract TStats NewStats(TDto dto, Run run);
-
-    /// <summary>
-    /// API가 반환한 통계를 일일 통계 행에 옮깁니다.
-    /// </summary>
-    /// <param name="stats">대상 일일 통계 행.</param>
-    /// <param name="dto">API가 반환한 대상.</param>
-    protected abstract void CopyDailyStats(TStats stats, TDto dto);
+    /// <returns>새 통계 이력 행.</returns>
+    protected abstract object NewStatsHistory(TDto dto, Run run);
 
     /// <summary>
     /// 대상의 메타데이터 이력 행을 만듭니다.
@@ -177,19 +163,17 @@ public abstract class TrackedWriter<TEntity, TStats, TDto, TMetadata>(AppDbConte
     }
 
     /// <summary>
-    /// 반영할 대상의 기존 행을 묶음별로 읽고, 이 종류의 오늘자 통계 행을 모두 읽습니다.
+    /// 반영할 대상의 기존 행을 묶음별로 읽습니다.
     /// </summary>
     /// <param name="dtos">반영할 대상.</param>
-    /// <param name="today">오늘 스냅숏 날짜(KST).</param>
     /// <param name="cancellationToken">취소 토큰.</param>
-    /// <returns>대상 ID별 기존 행과 오늘자 통계.</returns>
-    private async Task<(Dictionary<string, TEntity> Entities, Dictionary<string, TStats> TodayStats)> LoadExistingAsync(
-        IReadOnlyList<TDto> dtos, DateOnly today, CancellationToken cancellationToken)
+    /// <returns>대상 ID별 기존 행.</returns>
+    private async Task<Dictionary<string, TEntity>> LoadExistingAsync(
+        IReadOnlyList<TDto> dtos, CancellationToken cancellationToken)
     {
         // 쿼리에 쓸 ID 속성 이름과, 읽은 행을 ID별로 담을 사전을 준비합니다.
         string keyName = KeyName;
         var entities = new Dictionary<string, TEntity>();
-        var todayStats = new Dictionary<string, TStats>();
 
         // 기존 현재 상태 행을 IN 절이 너무 길어지지 않게 묶음별로 읽어 담습니다.
         foreach (TDto[] chunk in dtos.Chunk(DbBatch.Size))
@@ -201,13 +185,7 @@ public abstract class TrackedWriter<TEntity, TStats, TDto, TMetadata>(AppDbConte
                 entities[entity.Id] = entity;
         }
 
-        // 오늘자 통계 행은 이번에 반환되지 않은 대상의 것까지 모두 읽어 담습니다(남길지 지울지 정해야 하므로).
-        foreach (TStats stats in await dbContext.Set<TStats>()
-                     .Where(s => s.SnapshotDate == today)
-                     .ToListAsync(cancellationToken))
-            todayStats[stats.TrackedId] = stats;
-
-        return (entities, todayStats);
+        return entities;
     }
 
     /// <summary>
@@ -272,26 +250,5 @@ public abstract class TrackedWriter<TEntity, TStats, TDto, TMetadata>(AppDbConte
         entity.UpdatedAt = time.UtcNow;
         dbContext.Add(NewStatusHistory(entity.Id, status, run));
         return true;
-    }
-
-    /// <summary>
-    /// 대상의 오늘자 통계 행을 쓰고, 이번 run이 쓴 행으로 표시합니다.
-    /// </summary>
-    /// <param name="todayStats">대상 ID별 오늘자 통계. 새로 만든 행을 더합니다.</param>
-    /// <param name="dto">API가 반환한 대상.</param>
-    /// <param name="run">이번 run.</param>
-    private void UpsertStats(Dictionary<string, TStats> todayStats, TDto dto, Run run)
-    {
-        // 오늘자 행이 없으면 만듭니다.
-        if (todayStats.TryGetValue(dto.Id, out TStats? stats) is false)
-        {
-            stats = NewStats(dto, run);
-            dbContext.Add(stats);
-            todayStats[dto.Id] = stats;
-        }
-
-        // 통계를 쓰고 이번 run이 쓴 행으로 표시합니다.
-        CopyDailyStats(stats, dto);
-        stats.RunId = run.Id;
     }
 }
