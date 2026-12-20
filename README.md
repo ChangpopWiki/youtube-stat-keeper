@@ -24,7 +24,7 @@ cp .env.example .env   # 설정 채우기
 docker compose up -d
 ```
 
-`.env.example`에는 `COMPOSE_FILE=compose.yaml:compose.dev.yaml`이 들어 있어 개발 설정(`compose.dev.yaml`)이 자동으로 함께 적용됩니다. 프로덕션 `.env`에는 이 줄을 넣지 않으므로 같은 명령이 `compose.yaml`만 사용합니다. (Windows 셸에서 직접 compose를 실행한다면 구분자를 `;`로 쓰거나 `COMPOSE_PATH_SEPARATOR`를 지정합니다.)
+`.env.example`에는 `COMPOSE_FILE=compose.yaml:compose.dev.yaml`이 들어 있어 개발 설정(`compose.dev.yaml`)이 자동으로 함께 적용됩니다. 프로덕션 `.env`에는 이 줄을 넣지 않으므로 같은 명령이 `compose.yaml`만 사용합니다.
 
 소스 수정 시 `dotnet watch`가 자동 재시작합니다. API는 `http://localhost:8080`에서 접근.
 
