@@ -13,7 +13,7 @@ namespace YoutubeStatKeeper.Service.Pipeline;
 /// <param name="fetcher">수집기.</param>
 /// <param name="applier">수집 결과 반영기.</param>
 /// <param name="options">수집 설정.</param>
-/// <param name="time">시각과 오늘 날짜에 쓰는 시계.</param>
+/// <param name="time">수집에 걸린 시간을 재는 시계.</param>
 /// <param name="logger">로거.</param>
 public class RunPipeline(
     RunStore runStore,
@@ -42,10 +42,9 @@ public class RunPipeline(
         if (trigger is not (RunTrigger.Scheduled or RunTrigger.Manual))
             throw new ArgumentOutOfRangeException(nameof(trigger), trigger, "수집은 Scheduled 또는 Manual로만 시작할 수 있습니다.");
 
-        // 오늘 날짜로 run을 시작합니다.
-        DateOnly today = time.KstToday;
-        Run run = await runStore.StartAsync(today, trigger, cancellationToken);
-        logger.LogInformation("{Date:yyyy-MM-dd} 수집을 시작합니다 (run {RunId}, {Trigger})", today, run.Id, trigger);
+        // run을 시작합니다.
+        Run run = await runStore.StartAsync(trigger, cancellationToken);
+        logger.LogInformation("수집을 시작합니다 (run {RunId}, {Trigger})", run.Id, trigger);
 
         // 수집·검증·반영하고, 실패하면 run을 실패로 기록합니다.
         try

@@ -41,14 +41,14 @@ public class RunPipelineTests : IDisposable
         Enumerable.Range(from, count).Select(i => $"vid{i:D8}").ToArray();
 
     /// <summary>
-    /// 스냅숏 날짜가 KST 자정을 기준으로 바뀌는지 확인합니다.
+    /// run의 시작 시각은 시계의 시각이고, 이력의 기록 날짜는 그 시각의 KST 날짜(KST 자정 기준)인지 확인합니다.
     /// </summary>
     /// <param name="nowUtc">현재 UTC 시각.</param>
-    /// <param name="expectedDate">기대하는 스냅숏 날짜.</param>
+    /// <param name="expectedDate">기대하는 기록 날짜.</param>
     [Test]
     [Arguments("2026-10-05T14:59:59Z", "2026-10-05")]
     [Arguments("2026-10-05T15:00:00Z", "2026-10-06")]
-    public async Task RunAsync_SnapshotDate_FollowsKstMidnight(string nowUtc, string expectedDate)
+    public async Task RunAsync_FixedClock_RecordsStartAndKstRecordedDate(string nowUtc, string expectedDate)
     {
         // Arrange
         // 시각을 고정한 시계를 준비합니다.
@@ -61,9 +61,11 @@ public class RunPipelineTests : IDisposable
             .RunAsync(RunTrigger.Manual);
 
         // Assert
-        // 스냅숏 날짜는 KST 날짜, 시작 시각은 고정 시각이어야 합니다.
-        await Assert.That(run.SnapshotDate).IsEqualTo(DateOnly.Parse(expectedDate));
+        // 시작 시각은 고정 시각, 새 영상의 메타데이터 이력 날짜는 그 시각의 KST 날짜여야 합니다.
         await Assert.That(run.StartedAt).IsEqualTo(time.GetUtcNow().UtcDateTime);
+        await using AppDbContext dbContext = database.CreateContext();
+        VideoMetadataHistory history = await dbContext.VideoMetadataHistories.SingleAsync();
+        await Assert.That(history.RecordedDate).IsEqualTo(DateOnly.Parse(expectedDate));
     }
 
     /// <summary>
@@ -203,7 +205,6 @@ public class RunPipelineTests : IDisposable
         {
             seedContext.Runs.Add(new Run
             {
-                SnapshotDate = KstDate.DateOf(DateTime.UtcNow),
                 Trigger = RunTrigger.Scheduled,
                 Status = RunStatus.Running,
                 StartedAt = DateTime.UtcNow,

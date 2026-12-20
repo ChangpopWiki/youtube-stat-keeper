@@ -24,21 +24,21 @@ public class RunStore(AppDbContext dbContext, TimeProvider time, ILogger<RunStor
     private const string InterruptedError = "프로세스 종료로 중단됨";
 
     /// <summary>
-    /// 주어진 스냅숏 날짜의 run과, 날짜와 무관하게 실행 중인 run을 모두 읽습니다.
-    /// 실행 중인 run은 다른 날짜의 것이어도 새 run 시작을 막으므로, 스케줄 판단에는 함께 필요합니다.
+    /// 주어진 시각 이후에 시작한 run과, 시작 시각과 무관하게 실행 중인 run을 모두 읽습니다.
+    /// 실행 중인 run은 그 전에 시작한 것이어도 새 run 시작을 막으므로, 스케줄 판단에는 함께 필요합니다.
     /// </summary>
-    /// <param name="snapshotDate">스냅숏 날짜(KST).</param>
+    /// <param name="sinceUtc">이 UTC 시각이거나 그 뒤에 시작한 run을 읽습니다.</param>
     /// <param name="cancellationToken">취소 토큰.</param>
-    /// <returns>그 날짜의 run과 실행 중인 run 목록.</returns>
-    public async Task<IReadOnlyList<Run>> ListOnDateOrRunningAsync(
-        DateOnly snapshotDate, CancellationToken cancellationToken) =>
+    /// <returns>그 뒤에 시작한 run과 실행 중인 run 목록.</returns>
+    public async Task<IReadOnlyList<Run>> ListStartedSinceOrRunningAsync(
+        DateTime sinceUtc, CancellationToken cancellationToken) =>
         await dbContext.Runs
             .AsNoTracking()
-            .Where(r => r.SnapshotDate == snapshotDate || r.Status == RunStatus.Running)
+            .Where(r => r.StartedAt >= sinceUtc || r.Status == RunStatus.Running)
             .ToListAsync(cancellationToken);
 
     /// <summary>
-    /// 가장 최근 스냅숏 날짜의 성공 run을 찾습니다. 같은 날짜에 여럿이면 나중에 시작한 run을 고릅니다.
+    /// 가장 나중에 시작한 성공 run을 찾습니다.
     /// </summary>
     /// <param name="cancellationToken">취소 토큰.</param>
     /// <returns>마지막 성공 run. 없으면 null.</returns>
@@ -46,8 +46,8 @@ public class RunStore(AppDbContext dbContext, TimeProvider time, ILogger<RunStor
         dbContext.Runs
             .AsNoTracking()
             .Where(r => r.Status == RunStatus.Succeeded)
-            .OrderByDescending(r => r.SnapshotDate)
-            .ThenByDescending(r => r.StartedAt)
+            .OrderByDescending(r => r.StartedAt)
+            .ThenByDescending(r => r.Id)
             .FirstOrDefaultAsync(cancellationToken);
 
     /// <summary>
@@ -67,18 +67,15 @@ public class RunStore(AppDbContext dbContext, TimeProvider time, ILogger<RunStor
     /// <summary>
     /// Running 상태의 run을 만들어 저장합니다.
     /// </summary>
-    /// <param name="snapshotDate">스냅숏 날짜(KST).</param>
     /// <param name="trigger">run을 시작한 계기.</param>
     /// <param name="cancellationToken">취소 토큰.</param>
     /// <returns>저장한 run.</returns>
     /// <exception cref="RunAlreadyRunningException">다른 run이 이미 실행 중인 경우.</exception>
-    public async Task<Run> StartAsync(
-        DateOnly snapshotDate, RunTrigger trigger, CancellationToken cancellationToken)
+    public async Task<Run> StartAsync(RunTrigger trigger, CancellationToken cancellationToken)
     {
         // run을 추가합니다.
         var run = new Run
         {
-            SnapshotDate = snapshotDate,
             Trigger = trigger,
             Status = RunStatus.Running,
             StartedAt = time.UtcNow

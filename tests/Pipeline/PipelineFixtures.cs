@@ -97,7 +97,6 @@ internal static class PipelineFixtures
         // run을 저장합니다.
         var run = new Run
         {
-            SnapshotDate = KstDate.DateOf(DateTime.UtcNow),
             Trigger = RunTrigger.Manual,
             Status = RunStatus.Running,
             StartedAt = DateTime.UtcNow

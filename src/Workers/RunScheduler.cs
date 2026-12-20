@@ -6,7 +6,7 @@ using YoutubeStatKeeper.Service.Scheduling;
 namespace YoutubeStatKeeper.Service.Workers;
 
 /// <summary>
-/// 일일 수집 시각까지 기다렸다가 수집을 실행하는 상주 백그라운드 서비스입니다.
+/// 다음 예정 시각까지 기다렸다가 수집을 실행하는 상주 백그라운드 서비스입니다.
 /// 판단은 <see cref="RunSchedule"/>에 맡기고 대기와 실행만 합니다.
 /// 매 반복마다 DB의 run 기록으로 다시 판단하므로 재기동·즉시 수집 CLI와 상태를 공유합니다.
 /// </summary>
@@ -74,20 +74,20 @@ public class RunScheduler(
     }
 
     /// <summary>
-    /// 오늘(KST) run과 실행 중인 run 기록을 읽어 다음 행동을 정합니다.
+    /// 가장 최근에 지난 예정 시각 이후의 run과 실행 중인 run 기록을 읽어 다음 행동을 정합니다.
     /// </summary>
     /// <param name="cancellationToken">취소 토큰.</param>
     /// <returns>다음 행동.</returns>
     private async Task<ScheduleDecision> DecideAsync(CancellationToken cancellationToken)
     {
-        // 현재 시각과 오늘(KST) 날짜를 구합니다.
+        // 현재 시각과 가장 최근에 지난 예정 시각을 구합니다.
         DateTime nowUtc = time.UtcNow;
-        DateOnly todayKst = KstDate.DateOf(nowUtc);
+        DateTime scheduledUtc = RunSchedule.LastScheduledUtc(nowUtc, options.Value);
 
-        // 오늘 run과, 날짜와 무관하게 실행 중인 run을 읽습니다.
+        // 그 예정 시각 이후에 시작한 run과, 시작 시각과 무관하게 실행 중인 run을 읽습니다.
         using IServiceScope scope = scopeFactory.CreateScope();
         var runStore = scope.ServiceProvider.GetRequiredService<RunStore>();
-        IReadOnlyList<Run> runs = await runStore.ListOnDateOrRunningAsync(todayKst, cancellationToken);
+        IReadOnlyList<Run> runs = await runStore.ListStartedSinceOrRunningAsync(scheduledUtc, cancellationToken);
 
         // 기록으로 판단합니다.
         return RunSchedule.Decide(nowUtc, options.Value, runs);

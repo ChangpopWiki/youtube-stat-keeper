@@ -16,7 +16,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215095708_StatsPerRun";
+    public override string LastMigrationId => "20261220175804_IntervalSchedule";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -236,10 +236,6 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER")
                     .HasColumnName("quota_units");
 
-                b.Property<DateOnly>("SnapshotDate")
-                    .HasColumnType("TEXT")
-                    .HasColumnName("snapshot_date");
-
                 b.Property<int?>("SourceCount")
                     .HasColumnType("INTEGER")
                     .HasColumnName("source_count");
@@ -278,12 +274,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("StartedAt");
+
                 b.HasIndex("Status")
                     .IsUnique()
                     .HasDatabaseName("UX_collection_runs_running")
                     .HasFilter("\"status\" = 'Running'");
-
-                b.HasIndex("SnapshotDate", "Status");
 
                 b.ToTable("collection_runs");
             });

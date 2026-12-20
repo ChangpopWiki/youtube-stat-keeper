@@ -12,8 +12,7 @@ namespace YoutubeStatKeeper.Tests.Pipeline;
 /// </summary>
 public class RunStoreTests : IDisposable
 {
-    // 테스트에 쓰는 스냅숏 날짜와 고정 시각
-    private static readonly DateOnly Today = new(2026, 10, 6);
+    // 테스트에 쓰는 고정 시각
     private static readonly DateTimeOffset Now = new(2026, 10, 5, 15, 30, 0, TimeSpan.Zero);
 
     // 테스트마다 새로 만드는 임시 데이터베이스
@@ -25,16 +24,14 @@ public class RunStoreTests : IDisposable
     /// <summary>
     /// 이미 끝난 run을 저장합니다.
     /// </summary>
-    /// <param name="snapshotDate">스냅숏 날짜(KST).</param>
     /// <param name="status">끝난 상태.</param>
     /// <param name="startedAt">시작한 UTC 시각.</param>
     /// <returns>저장한 run의 ID.</returns>
-    private async Task<int> SeedFinishedAsync(DateOnly snapshotDate, RunStatus status, DateTime startedAt)
+    private async Task<int> SeedFinishedAsync(RunStatus status, DateTime startedAt)
     {
         await using AppDbContext dbContext = database.CreateContext();
         var run = new Run
         {
-            SnapshotDate = snapshotDate,
             Trigger = RunTrigger.Scheduled,
             Status = status,
             StartedAt = startedAt,
@@ -80,13 +77,12 @@ public class RunStoreTests : IDisposable
         // Act
         // run을 시작합니다.
         Run run = await CreateRunStore(dbContext, time)
-            .StartAsync(Today, RunTrigger.Manual, CancellationToken.None);
+            .StartAsync(RunTrigger.Manual, CancellationToken.None);
 
         // Assert
         // Running run이 저장돼야 합니다.
         Run saved = await ReadRunAsync(run.Id);
         await Assert.That(saved.Status).IsEqualTo(RunStatus.Running);
-        await Assert.That(saved.SnapshotDate).IsEqualTo(Today);
         await Assert.That(saved.Trigger).IsEqualTo(RunTrigger.Manual);
         await Assert.That(saved.StartedAt).IsEqualTo(Now.UtcDateTime);
         await Assert.That(saved.FinishedAt).IsNull();
@@ -102,13 +98,13 @@ public class RunStoreTests : IDisposable
         // 다른 연결에서 run을 시작해 둡니다.
         await database.MigrateAsync();
         await using AppDbContext firstContext = database.CreateContext();
-        await CreateRunStore(firstContext, time).StartAsync(Today, RunTrigger.Scheduled, CancellationToken.None);
+        await CreateRunStore(firstContext, time).StartAsync(RunTrigger.Scheduled, CancellationToken.None);
         await using AppDbContext dbContext = database.CreateContext();
 
         // Act
         // 또 시작하면 예외가 나야 합니다.
         RunStore runStore = CreateRunStore(dbContext, time);
-        await Assert.That(async () => await runStore.StartAsync(Today, RunTrigger.Manual, CancellationToken.None))
+        await Assert.That(async () => await runStore.StartAsync(RunTrigger.Manual, CancellationToken.None))
             .Throws<RunAlreadyRunningException>();
 
         // Assert
@@ -127,7 +123,7 @@ public class RunStoreTests : IDisposable
         await database.MigrateAsync();
         await using AppDbContext dbContext = database.CreateContext();
         RunStore runStore = CreateRunStore(dbContext, time);
-        Run run = await runStore.StartAsync(Today, RunTrigger.Scheduled, CancellationToken.None);
+        Run run = await runStore.StartAsync(RunTrigger.Scheduled, CancellationToken.None);
         time.Advance(TimeSpan.FromSeconds(30));
         var counts = new RunCounts(
             SourceCount: 10, VideoCount: 9, NewVideoCount: 2, VideoMetadataChangeCount: 3,
@@ -170,7 +166,7 @@ public class RunStoreTests : IDisposable
         await database.MigrateAsync();
         await using AppDbContext dbContext = database.CreateContext();
         RunStore runStore = CreateRunStore(dbContext, time);
-        Run run = await runStore.StartAsync(Today, RunTrigger.Manual, CancellationToken.None);
+        Run run = await runStore.StartAsync(RunTrigger.Manual, CancellationToken.None);
         await FailInterruptedFromAnotherConnectionAsync();
         var counts = new RunCounts(1, 1, 1, 0, 1, 1, 0, 0, 0, 2);
 
@@ -198,7 +194,7 @@ public class RunStoreTests : IDisposable
         await database.MigrateAsync();
         await using AppDbContext dbContext = database.CreateContext();
         RunStore runStore = CreateRunStore(dbContext, time);
-        Run run = await runStore.StartAsync(Today, RunTrigger.Scheduled, CancellationToken.None);
+        Run run = await runStore.StartAsync(RunTrigger.Scheduled, CancellationToken.None);
         var fetchResult = new FetchResult(["v1", "v2", "v3"], [Video("v1")], [Channel("ch1")], QuotaUnits: 2);
 
         // Act
@@ -228,7 +224,7 @@ public class RunStoreTests : IDisposable
         await database.MigrateAsync();
         await using AppDbContext dbContext = database.CreateContext();
         RunStore runStore = CreateRunStore(dbContext, time);
-        Run run = await runStore.StartAsync(Today, RunTrigger.Manual, CancellationToken.None);
+        Run run = await runStore.StartAsync(RunTrigger.Manual, CancellationToken.None);
         await FailInterruptedFromAnotherConnectionAsync();
         var fetchResult = new FetchResult([], [], [], QuotaUnits: 0);
 
@@ -255,7 +251,7 @@ public class RunStoreTests : IDisposable
         await database.MigrateAsync();
         await using AppDbContext dbContext = database.CreateContext();
         RunStore runStore = CreateRunStore(dbContext, time);
-        Run run = await runStore.StartAsync(Today, RunTrigger.Scheduled, CancellationToken.None);
+        Run run = await runStore.StartAsync(RunTrigger.Scheduled, CancellationToken.None);
 
         // Act
         // 예외를 원인으로 실패로 끝냅니다.
@@ -280,7 +276,7 @@ public class RunStoreTests : IDisposable
         await database.MigrateAsync();
         await using AppDbContext dbContext = database.CreateContext();
         RunStore runStore = CreateRunStore(dbContext, time);
-        Run run = await runStore.StartAsync(Today, RunTrigger.Scheduled, CancellationToken.None);
+        Run run = await runStore.StartAsync(RunTrigger.Scheduled, CancellationToken.None);
 
         // Act
         // 취소를 원인으로 실패로 끝냅니다.
@@ -302,7 +298,7 @@ public class RunStoreTests : IDisposable
         // Arrange
         // 성공으로 끝난 run을 준비합니다.
         await database.MigrateAsync();
-        int runId = await SeedFinishedAsync(Today, RunStatus.Succeeded, Now.UtcDateTime);
+        int runId = await SeedFinishedAsync(RunStatus.Succeeded, Now.UtcDateTime);
         await using AppDbContext dbContext = database.CreateContext();
 
         // Act
@@ -325,10 +321,10 @@ public class RunStoreTests : IDisposable
         // Arrange
         // 성공한 run과, 이전 프로세스가 남긴 Running run을 준비합니다.
         await database.MigrateAsync();
-        int succeededId = await SeedFinishedAsync(Today.AddDays(-1), RunStatus.Succeeded, Now.UtcDateTime.AddDays(-1));
+        int succeededId = await SeedFinishedAsync(RunStatus.Succeeded, Now.UtcDateTime.AddDays(-1));
         await using (AppDbContext crashedContext = database.CreateContext())
         {
-            await CreateRunStore(crashedContext, time).StartAsync(Today, RunTrigger.Scheduled, CancellationToken.None);
+            await CreateRunStore(crashedContext, time).StartAsync(RunTrigger.Scheduled, CancellationToken.None);
         }
         time.Advance(TimeSpan.FromMinutes(5));
         await using AppDbContext dbContext = database.CreateContext();
@@ -346,24 +342,24 @@ public class RunStoreTests : IDisposable
         await Assert.That(leftover.Error).IsEqualTo("프로세스 종료로 중단됨");
         await Assert.That((await ReadRunAsync(succeededId)).Status).IsEqualTo(RunStatus.Succeeded);
         Run next = await CreateRunStore(dbContext, time)
-            .StartAsync(Today, RunTrigger.Scheduled, CancellationToken.None);
+            .StartAsync(RunTrigger.Scheduled, CancellationToken.None);
         await Assert.That(next.Status).IsEqualTo(RunStatus.Running);
     }
 
     /// <summary>
-    /// 마지막 성공 run을 스냅숏 날짜가 가장 늦은 것, 같은 날짜면 나중에 시작한 것으로 고르는지 확인합니다.
+    /// 마지막 성공 run을 가장 나중에 시작한 성공 run으로 고르는지 확인합니다.
     /// </summary>
     [Test]
-    public async Task FindLastSucceededAsync_SeveralRuns_PicksLatestSnapshotDateThenLatestStart()
+    public async Task FindLastSucceededAsync_SeveralRuns_PicksLatestStartedSucceeded()
     {
         // Arrange
-        // 어제 성공, 오늘 성공 둘, 오늘의 더 늦은 실패를 준비합니다.
+        // 하루 전 성공, 지금과 한 시간 뒤의 성공, 더 늦은 실패를 준비합니다.
         await database.MigrateAsync();
         DateTime start = Now.UtcDateTime;
-        await SeedFinishedAsync(Today.AddDays(-1), RunStatus.Succeeded, start.AddDays(-1));
-        await SeedFinishedAsync(Today, RunStatus.Succeeded, start);
-        int expectedId = await SeedFinishedAsync(Today, RunStatus.Succeeded, start.AddHours(1));
-        await SeedFinishedAsync(Today, RunStatus.Failed, start.AddHours(2));
+        await SeedFinishedAsync(RunStatus.Succeeded, start.AddDays(-1));
+        await SeedFinishedAsync(RunStatus.Succeeded, start);
+        int expectedId = await SeedFinishedAsync(RunStatus.Succeeded, start.AddHours(1));
+        await SeedFinishedAsync(RunStatus.Failed, start.AddHours(2));
         await using AppDbContext dbContext = database.CreateContext();
 
         // Act
@@ -371,7 +367,7 @@ public class RunStoreTests : IDisposable
         Run? found = await CreateRunStore(dbContext, time).FindLastSucceededAsync(CancellationToken.None);
 
         // Assert
-        // 오늘 나중에 시작한 성공 run이어야 합니다.
+        // 한 시간 뒤에 시작한 성공 run이어야 합니다.
         await Assert.That(found?.Id).IsEqualTo(expectedId);
     }
 
@@ -384,7 +380,7 @@ public class RunStoreTests : IDisposable
         // Arrange
         // 실패한 run만 준비합니다.
         await database.MigrateAsync();
-        await SeedFinishedAsync(Today, RunStatus.Failed, Now.UtcDateTime);
+        await SeedFinishedAsync(RunStatus.Failed, Now.UtcDateTime);
         await using AppDbContext dbContext = database.CreateContext();
 
         // Act
@@ -397,32 +393,32 @@ public class RunStoreTests : IDisposable
     }
 
     /// <summary>
-    /// 날짜별 조회가 그 날짜의 run과 다른 날짜의 실행 중인 run만 돌려주는지 확인합니다.
+    /// 시각 이후 조회가 그 시각부터 시작한 run과, 그 전에 시작해 아직 실행 중인 run만 돌려주는지 확인합니다.
     /// </summary>
     [Test]
-    public async Task ListOnDateOrRunningAsync_RunsOnSeveralDates_ReturnsGivenDateAndRunningRun()
+    public async Task ListStartedSinceOrRunningAsync_RunsAroundSince_ReturnsLaterAndRunningRuns()
     {
         // Arrange
-        // 그제 성공, 어제 날짜로 시작해 아직 실행 중인 run, 오늘 실패 둘을 준비합니다.
+        // 기준 시각 전의 성공, 하루 전에 시작해 아직 실행 중인 run, 기준 시각과 그 뒤의 실패를 준비합니다.
         await database.MigrateAsync();
-        DateTime start = Now.UtcDateTime;
-        await SeedFinishedAsync(Today.AddDays(-2), RunStatus.Succeeded, start.AddDays(-2));
-        await SeedFinishedAsync(Today, RunStatus.Failed, start);
-        await SeedFinishedAsync(Today, RunStatus.Aborted, start.AddHours(1));
+        DateTime since = Now.UtcDateTime;
+        await SeedFinishedAsync(RunStatus.Succeeded, since.AddTicks(-1));
+        await SeedFinishedAsync(RunStatus.Failed, since);
+        await SeedFinishedAsync(RunStatus.Aborted, since.AddHours(1));
         await using AppDbContext dbContext = database.CreateContext();
-        RunStore runStore = CreateRunStore(dbContext, time);
-        Run running = await runStore.StartAsync(
-            Today.AddDays(-1), RunTrigger.Scheduled, CancellationToken.None);
+        Run running = await CreateRunStore(dbContext, new FakeTimeProvider(Now.AddDays(-1)))
+            .StartAsync(RunTrigger.Scheduled, CancellationToken.None);
 
         // Act
-        // 오늘 기준 run 목록을 읽습니다.
-        IReadOnlyList<Run> runs = await runStore.ListOnDateOrRunningAsync(Today, CancellationToken.None);
+        // 기준 시각 이후의 run 목록을 읽습니다.
+        IReadOnlyList<Run> runs = await CreateRunStore(dbContext, time)
+            .ListStartedSinceOrRunningAsync(since, CancellationToken.None);
 
         // Assert
-        // 오늘 run 둘과 어제의 실행 중인 run만 있어야 합니다.
+        // 기준 시각부터 시작한 run 둘과 실행 중인 run만 있어야 합니다.
         await Assert.That(runs.Count).IsEqualTo(3);
-        await Assert.That(runs.Count(r => r.SnapshotDate == Today)).IsEqualTo(2);
-        await Assert.That(runs.Single(r => r.SnapshotDate != Today).Id).IsEqualTo(running.Id);
+        await Assert.That(runs.Count(r => r.StartedAt >= since)).IsEqualTo(2);
+        await Assert.That(runs.Single(r => r.StartedAt < since).Id).IsEqualTo(running.Id);
     }
 
     /// <summary>

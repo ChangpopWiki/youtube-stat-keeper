@@ -14,7 +14,7 @@ internal sealed record FieldChangeAtRun(int RunId, DateOnly RecordedDate, string
 /// 변경 기록을 모을 run 범위입니다. from 초과 to 이하의 run이 남긴 변경을 담습니다.
 /// </summary>
 /// <param name="FromRunId">범위의 시작 run ID. 이 run이 남긴 변경은 담지 않습니다. 0이면 처음부터입니다.</param>
-/// <param name="FromDate">시작 run의 스냅숏 날짜(KST). 범위 전부터 기록하던 대상의 시작 상태에 씁니다.</param>
+/// <param name="FromDate">시작 run이 시작한 KST 날짜. 범위 전부터 기록하던 대상의 시작 상태에 씁니다.</param>
 /// <param name="ToRunId">범위의 끝 run ID. 이 run이 남긴 변경까지 담습니다.</param>
 internal sealed record RunRange(int FromRunId, DateOnly FromDate, int ToRunId);
 
@@ -82,7 +82,7 @@ internal static class ChangeLog
     /// <summary>
     /// 한 대상의 시간순 필드 변경을 시작 상태와 run별 새 값의 시점 목록으로 묶습니다.
     /// </summary>
-    /// <param name="start">시작 시점의 run ID와 스냅숏 날짜.</param>
+    /// <param name="start">시작 시점의 run ID와 기록 날짜.</param>
     /// <param name="changes">run 순서대로의 필드 변경.</param>
     /// <returns>시간순의 시점별 값. 바뀐 필드가 없으면 빈 목록.</returns>
     private static List<RunValuesResponse> TimelineOf(

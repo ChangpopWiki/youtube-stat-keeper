@@ -33,7 +33,6 @@ public class SourceGuardTests
     private static Run Previous(int? sourceCount, int videoCount) => new()
     {
         Id = 7,
-        SnapshotDate = new DateOnly(2026, 10, 5),
         Trigger = RunTrigger.Scheduled,
         Status = RunStatus.Succeeded,
         StartedAt = new DateTime(2026, 10, 5, 0, 0, 0, DateTimeKind.Utc),

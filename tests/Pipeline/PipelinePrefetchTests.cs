@@ -99,7 +99,6 @@ public class PipelinePrefetchTests : IDisposable
         // 통계 행의 RunId 외래 키를 만족시킬 시드 run을 넣습니다.
         var run = new Run
         {
-            SnapshotDate = KstDate.DateOf(DateTime.UtcNow),
             Trigger = RunTrigger.Imported,
             Status = RunStatus.Succeeded,
             StartedAt = DateTime.UtcNow,

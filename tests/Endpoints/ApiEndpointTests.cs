@@ -33,18 +33,15 @@ public class ApiEndpointTests
     /// <summary>
     /// 자동 실행 run을 만듭니다.
     /// </summary>
-    /// <param name="snapshotDate">스냅숏 날짜(KST).</param>
     /// <param name="startedAt">시작한 UTC 시각.</param>
     /// <param name="status">run 상태.</param>
     /// <returns>run.</returns>
-    private static Run NewRun(
-        DateOnly snapshotDate, DateTime startedAt, RunStatus status = RunStatus.Succeeded) => new()
-        {
-            SnapshotDate = snapshotDate,
-            Trigger = RunTrigger.Scheduled,
-            Status = status,
-            StartedAt = startedAt,
-        };
+    private static Run NewRun(DateTime startedAt, RunStatus status = RunStatus.Succeeded) => new()
+    {
+        Trigger = RunTrigger.Scheduled,
+        Status = status,
+        StartedAt = startedAt,
+    };
 
     /// <summary>
     /// 영상 응답이 계약대로 필드를 내보내고 내부 필드는 숨기는지 확인합니다.
@@ -151,7 +148,7 @@ public class ApiEndpointTests
         await factory.SeedAsync(dbContext =>
         {
             foreach (DateTime kst in startedAtKst)
-                dbContext.Runs.Add(NewRun(DateOnly.FromDateTime(kst), KstDate.KstToUtc(kst)));
+                dbContext.Runs.Add(NewRun(KstDate.KstToUtc(kst)));
             dbContext.Videos.Add(new Video { VideoId = "v1", Metadata = MinimalMetadata, UpdatedAt = DateTime.UtcNow });
             foreach (int runId in new[] { 3, 1, 5, 2, 4 })
                 dbContext.VideoStatsHistories.Add(
@@ -186,7 +183,7 @@ public class ApiEndpointTests
         await using var factory = new ApiFactory();
         await factory.SeedAsync(dbContext =>
         {
-            dbContext.Runs.Add(NewRun(new DateOnly(2026, 10, 1), Published));
+            dbContext.Runs.Add(NewRun(Published));
             dbContext.Videos.Add(new Video { VideoId = "v1", Metadata = MinimalMetadata, UpdatedAt = DateTime.UtcNow });
             dbContext.VideoStatusHistories.Add(new VideoStatusHistory
             {
@@ -264,7 +261,7 @@ public class ApiEndpointTests
         await factory.SeedAsync(dbContext =>
         {
             for (int i = 0; i < 40; i++)
-                dbContext.Runs.Add(NewRun(new DateOnly(2026, 1, 1).AddDays(i), baseTime.AddDays(i)));
+                dbContext.Runs.Add(NewRun(baseTime.AddDays(i)));
             return Task.CompletedTask;
         });
         HttpClient client = factory.CreateClient();
@@ -308,18 +305,18 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// 오늘(KST) 성공 run이 있으면 상태 점검이 200인지 확인합니다.
+    /// 가장 최근 예정 시각 뒤에 성공 run이 있으면 상태 점검이 200인지 확인합니다.
     /// </summary>
     [Test]
-    public async Task GetHealth_SucceededRunForTodayKst_Returns200()
+    public async Task GetHealth_SucceededRunAfterLastSchedule_Returns200()
     {
         // Arrange
-        // 오늘 날짜의 성공 run을 넣습니다.
+        // 매일 KST 자정이 예정 시각일 때, 방금 시작한 성공 run을 넣습니다.
         await using var factory = new ApiFactory(timeKst: "00:00");
-        var todayKst = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(9));
+        DateTime startedAt = DateTime.UtcNow;
         await factory.SeedAsync(dbContext =>
         {
-            dbContext.Runs.Add(NewRun(todayKst, DateTime.UtcNow));
+            dbContext.Runs.Add(NewRun(startedAt));
             return Task.CompletedTask;
         });
 
@@ -328,26 +325,25 @@ public class ApiEndpointTests
         JsonElement json = await GetJsonAsync(factory.CreateClient(), "/health");
 
         // Assert
-        // 정상이고 기대 날짜와 마지막 성공 run이 오늘이어야 합니다.
+        // 정상이고, 기대 예정 시각은 오늘 KST 자정, 마지막 성공 run은 넣은 run이어야 합니다.
         await Assert.That(json.GetProperty("status").GetString()).IsEqualTo("Healthy");
-        await Assert.That(json.GetProperty("expectedSnapshotDate").GetString()).IsEqualTo(todayKst.ToString("yyyy-MM-dd"));
-        await Assert.That(json.GetProperty("lastSucceededRun").GetProperty("snapshotDate").GetString())
-            .IsEqualTo(todayKst.ToString("yyyy-MM-dd"));
+        await Assert.That(json.GetProperty("expectedScheduledAt").GetDateTime())
+            .IsEqualTo(KstDate.StartUtcOf(KstDate.DateOf(startedAt)));
+        await Assert.That(json.GetProperty("lastSucceededRun").GetProperty("startedAt").GetDateTime()).IsEqualTo(startedAt);
     }
 
     /// <summary>
-    /// 오늘 실패한 run만 있으면 상태 점검이 503인지 확인합니다.
+    /// 가장 최근 예정 시각 뒤에 실패한 run만 있으면 상태 점검이 503인지 확인합니다.
     /// </summary>
     [Test]
-    public async Task GetHealth_OnlyFailedRunToday_Returns503()
+    public async Task GetHealth_OnlyFailedRunAfterLastSchedule_Returns503()
     {
         // Arrange
-        // 오늘 날짜의 실패 run을 넣습니다.
+        // 방금 실패한 run을 넣습니다.
         await using var factory = new ApiFactory(timeKst: "00:00");
-        var todayKst = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(9));
         await factory.SeedAsync(dbContext =>
         {
-            dbContext.Runs.Add(NewRun(todayKst, DateTime.UtcNow, RunStatus.Failed));
+            dbContext.Runs.Add(NewRun(DateTime.UtcNow, RunStatus.Failed));
             return Task.CompletedTask;
         });
 
@@ -369,7 +365,7 @@ public class ApiEndpointTests
         await factory.SeedAsync(dbContext =>
         {
             foreach (int day in new[] { 1, 2, 3 })
-                dbContext.Runs.Add(NewRun(new DateOnly(2026, 10, day), Published.AddDays(day)));
+                dbContext.Runs.Add(NewRun(KstDate.StartUtcOf(new DateOnly(2026, 10, day))));
             dbContext.Videos.Add(new Video
             {
                 VideoId = "v1",
@@ -479,5 +475,28 @@ public class ApiEndpointTests
         // Assert
         // 메시지가 빠진 설정을 가리켜야 합니다.
         await Assert.That(exception?.Message).Contains("YouTube:ApiKey");
+    }
+
+    /// <summary>
+    /// 뜻이 바뀐 옛 키 Collection:MaxRunsPerDay가 남아 있으면 기동 시 설정 검증이 실패하는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task Startup_OldMaxRunsPerDayKey_ThrowsOptionsValidationException()
+    {
+        // Arrange
+        // 옛 키를 넣은 팩터리를 만듭니다.
+        await using var factory = new ApiFactory(settings: new Dictionary<string, string>
+        {
+            ["Collection:MaxRunsPerDay"] = "4",
+        });
+
+        // Act
+        // 호스트를 띄웁니다.
+        OptionsValidationException? exception = await Assert.That(() => { factory.CreateClient(); return Task.CompletedTask; })
+            .Throws<OptionsValidationException>();
+
+        // Assert
+        // 메시지가 새 키를 가리켜야 합니다.
+        await Assert.That(exception?.Message).Contains("Collection:MaxRunsPerSchedule");
     }
 }

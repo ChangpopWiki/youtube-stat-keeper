@@ -107,7 +107,6 @@ public class ResponsesTests
         var run = new Run
         {
             Id = 7,
-            SnapshotDate = new DateOnly(2026, 10, 5),
             Trigger = RunTrigger.Manual,
             Status = RunStatus.Aborted,
             StartedAt = started,
@@ -132,7 +131,6 @@ public class ResponsesTests
         // Assert
         // 모든 필드가 그대로 옮겨져야 합니다.
         await Assert.That(response.Id).IsEqualTo(7);
-        await Assert.That(response.SnapshotDate).IsEqualTo(new DateOnly(2026, 10, 5));
         await Assert.That(response.Trigger).IsEqualTo(RunTrigger.Manual);
         await Assert.That(response.Status).IsEqualTo(RunStatus.Aborted);
         await Assert.That(response.StartedAt).IsEqualTo(started);

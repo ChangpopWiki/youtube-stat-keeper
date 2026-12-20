@@ -11,11 +11,6 @@ public class Run
     public int Id { get; set; }
 
     /// <summary>
-    /// 이 run이 기록하는 스냅숏 날짜(KST)를 가져오거나 설정합니다.
-    /// </summary>
-    public required DateOnly SnapshotDate { get; set; }
-
-    /// <summary>
     /// run을 시작한 계기를 가져오거나 설정합니다.
     /// </summary>
     public required RunTrigger Trigger { get; set; }

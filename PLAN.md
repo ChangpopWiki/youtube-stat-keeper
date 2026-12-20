@@ -2,7 +2,7 @@
 
 ## 1. 개요
 
-추적 대상 유튜브 영상 ID 목록을 기반으로, YouTube Data API를 통해 메타데이터(정적 정보 + 통계)를 매일 수집하여 시계열로 저장하고, API로 노출한다.
+추적 대상 유튜브 영상 ID 목록을 기반으로, YouTube Data API를 통해 메타데이터(정적 정보 + 통계)를 정해진 간격(기본 하루)마다 수집하여 시계열로 저장하고, API로 노출한다.
 
 - 규모: 최대 수천 ~ 수만 개 영상
 - 주요 읽기 패턴: 영상별 최신 상태 조회(다수), 시계열 기반 차트(소수, 확장 예정)
@@ -22,7 +22,7 @@
 
 소스가 준 ID는 Fetch 단계에서 중복을 제거하고 형식(`^[A-Za-z0-9_-]{11}$`)을 검증한다. 형식 불일치 항목은 경고 후 제외한다(소량의 오타가 수집 전체를 막지 않도록). 에러 페이지 본문 같은 대량 불량은 §4의 소스 이상 가드가 잡는다.
 
-추적할 channel_id는 별도 소스 없이, 매일 수집한 video의 channel_id 집합에서 자동 파생한다.
+추적할 channel_id는 별도 소스 없이, 수집할 때마다 video의 channel_id 집합에서 자동 파생한다.
 
 ### YouTube Data API
 
@@ -40,7 +40,7 @@
 | channel | `snippet` | title, description, custom_url, published_at | 기본 정보 |
 | channel | `statistics` | subscriber/view/video count, hidden_subscriber_count | subscriber_count null이 비공개 설정인지 구분 |
 
-요청하지 않는 part: `topicDetails`, `localizations`, `recordingDetails`, `player`, `paidProductPlacementDetails`. 동시 시청자 수는 실시간 값이라 일 1회 스냅샷에 무의미하고, 썸네일 URL은 video_id로 결정되며 교체를 감지하지 못하므로 저장하지 않는다.
+요청하지 않는 part: `topicDetails`, `localizations`, `recordingDetails`, `player`, `paidProductPlacementDetails`. 동시 시청자 수는 실시간 값이라 간격을 두고 찍는 스냅샷에 무의미하고, 썸네일 URL은 video_id로 결정되며 교체를 감지하지 못하므로 저장하지 않는다.
 
 ## 3. 데이터 모델 (개념 설계)
 
@@ -48,10 +48,10 @@
 
 ### `collection_runs` — 수집 실행 기록
 
-수집 1회 = 1행. `snapshot_date`(KST), `trigger`(Scheduled | Manual), `status`(Running | Succeeded | Failed | Aborted), `started_at`, `finished_at`, `error`, 소스 ID 수, 수집 영상/채널 수, 신규·메타데이터 변경·상태 전이 수, 소모 쿼터.
+수집 1회 = 1행. `trigger`(Scheduled | Manual), `status`(Running | Succeeded | Failed | Aborted), `started_at`, `finished_at`, `error`, 소스 ID 수, 수집 영상/채널 수, 신규·메타데이터 변경·상태 전이 수, 소모 쿼터.
 
 - `Imported`는 정규 trigger가 아니라, 이 설계 이전(2026-09)에 수집된 데이터를 옮기며 날짜별로 합성한 run이다. 해당 기간의 상태 이력 일부(최초 Available, 이용 불가 전이 시점)는 당시 데이터에서 추론한 값이다.
-- "오늘 수집했는가"는 오늘 `Succeeded` run 존재로 판단한다.
+- "이번 예정분을 수집했는가"는 그 예정 시각 이후에 시작한 `Succeeded` run 존재로 판단한다(§4 스케줄링).
 - 성공·실패 모두 여기에 남는다.
 - `Running`은 동시에 하나만 존재할 수 있다(부분 유니크 인덱스). 상주 서비스와 즉시 수집 CLI의 동시 쓰기를 막는다.
 - 프로세스 비정상 종료로 남은 `Running`은 상주 서비스가 기동할 때 `Failed`로 정리한다. 즉시 수집 CLI는 정리하지 않는다(실행 중인 서비스의 run과 구별할 수 없으므로).
@@ -64,14 +64,14 @@
 
 ### `video_metadata_history` — 정적 필드 변경 스냅샷
 
-정적 필드 중 하나라도 바뀌면, `videos`의 정적 필드 전체를 복제한 행 + `recorded_date`(KST) + `run_id`를 append. 필드 단위가 아니라 스냅샷 단위로 관리하여 특정 시점의 전체 상태를 한 번의 조회로 복원 가능하게 한다.
+정적 필드 중 하나라도 바뀌면, `videos`의 정적 필드 전체를 복제한 행 + `recorded_date`(run이 시작한 KST 날짜) + `run_id`를 append. 필드 단위가 아니라 스냅샷 단위로 관리하여 특정 시점의 전체 상태를 한 번의 조회로 복원 가능하게 한다.
 
 ### `video_status_history` — 추적 상태 전이 로그 (append-only)
 
-`status` + `recorded_date` + `run_id`. 전이가 감지된 날에만 append. 이용 불가 시점에는 기록할 메타데이터가 없고, 메타데이터 이력에 섞으면 "메타데이터가 언제 바뀌었나" 조회가 오염되므로 분리한다.
+`status` + `recorded_date` + `run_id`. 전이가 감지된 run에서만 append. 이용 불가 시점에는 기록할 메타데이터가 없고, 메타데이터 이력에 섞으면 "메타데이터가 언제 바뀌었나" 조회가 오염되므로 분리한다.
 
 상태 판정: 이번 소스 목록에 없음 → Untracked / 목록에 있으나 API가 반환하지 않음 → Unavailable / 목록에 있고 반환됨 → Available. 세 조건은 겹치지 않는다.
-현재 `status`와 다를 때만 append하므로 같은 날 재실행은 중복 행을 만들지 않는다.
+현재 `status`와 다를 때만 append하므로 재실행은 중복 행을 만들지 않는다.
 
 ### `video_stats_history` — 통계 시계열 (append-only)
 
@@ -85,10 +85,12 @@ video_id + run_id를 키로, 성공한 run마다 반환된 영상의 view/like/c
 
 ### 스케줄링
 
-- 앱 내부 `BackgroundService`가 KST 기준 예정 시각(`Collection:TimeKst`)을 계산해 대기한다. SQLite는 단일 쓰기 주체가 적합하므로 API 서버와 같은 프로세스에 둔다.
-- 오늘 `Succeeded` run이 없고 예정 시각이 지났으면 실행한다(기동 직후 포함).
-- run이 `Failed`/`Aborted`로 끝나면 같은 KST 날짜 안에서 `Collection:RetryInterval` 간격으로, 하루 `Collection:MaxRunsPerDay`회까지 재시도한다.
-- `--collect-now`(trigger=Manual)는 오늘 성공 여부와 무관하게 1회 실행 후 종료한다.
+- 앱 내부 `BackgroundService`가 다음 예정 시각을 계산해 대기한다. SQLite는 단일 쓰기 주체가 적합하므로 API 서버와 같은 프로세스에 둔다.
+- 예정 시각은 KST 기준 시각(`Collection:TimeKst`)부터 `Collection:Interval`마다 돌아온다. 간격은 임의의 길이를 쓸 수 있다. 하루를 나누어떨어지는 간격이면 날마다 같은 시각들이 되고, 그렇지 않으면 2026-01-01의 기준 시각부터 끊김 없이 이어진다.
+- 예정 시각 T의 몫(예정분)은 T 이후에 시작해 성공한 run이 있으면 채워진다. 수동 run도 채우지만, T 전에 시작한 run은 점 하나를 더할 뿐 T의 몫을 채우지 않는다. 통계는 run마다 남으므로 예정과 무관한 수동 run도 시계열을 해치지 않는다.
+- 가장 최근에 지난 예정분이 채워지지 않았으면 실행한다(기동 직후 포함). 다음 예정 시각이 오면 지난 예정분은 더 시도하지 않고 새 예정분으로 넘어간다.
+- run이 `Failed`/`Aborted`로 끝나면 다음 예정 시각 전까지 `Collection:RetryInterval` 간격으로, 예정분마다 `Collection:MaxRunsPerSchedule`회까지 자동 실행한다. 수동 run은 횟수에 세지 않는다.
+- `--collect-now`(trigger=Manual)는 예정분 충족 여부와 무관하게 1회 실행 후 종료한다.
 
 ### 파이프라인: Fetch → Guard → Apply
 
@@ -136,9 +138,9 @@ Apply는 입력(수집 결과 + DB)에 대해 결정적이므로 네트워크 �
 - run 하나의 변경은 `from = runId - 1`, `to = runId`로 본다.
 - 통계(조회수 등)는 담지 않는다. 통계는 run마다 거의 늘 바뀌어 담으면 모든 대상이 매번 변경으로 잡히므로, 증감은 통계 시계열로 본다.
 
-`GET /health`는 가장 최근에 지난 예정 시각의 날짜에 대해 `Succeeded` run이 있는지 본다. 정상 200, 아니면 503.
+`GET /health`는 가장 최근에 지난 예정 시각 이후에 시작한 `Succeeded` run이 있는지 본다. 정상 200, 아니면 503.
 
-- 예정 시각 뒤 재시도 기간(`RetryInterval` × `MaxRunsPerDay`) 동안은, 그 날짜의 수집이 성공할 기회가 남아 있으면 전날 성공까지 허용한다. 기회가 남았다는 것은 그 날짜의 run이 실행 중이거나, 날짜가 지나지 않았고 자동 실행 횟수가 남았다는 뜻이다.
+- 예정 시각 뒤 재시도 기간(`RetryInterval` × `MaxRunsPerSchedule`) 동안은, 이번 예정분이 성공할 기회가 남아 있으면 직전 예정분의 성공까지 허용한다. 기회가 남았다는 것은 이번 예정분의 run이 실행 중이거나, 다음 예정 시각이 오지 않았고 자동 실행 횟수가 남았다는 뜻이다.
 - 재시도 기간은 스케줄러나 run이 멈춘 경우에도 끝내 503이 되게 하는 상한이다. 각 run이 걸리는 시간을 감안해 간격 한 번만큼 여유를 둔다.
 
 추적 상태 값 집합(계약): `Available` | `Unavailable` | `Untracked`. DB에는 문자열로 저장되며, enum 멤버 rename은 저장 데이터 변경이므로 값 변경 시 마이그레이션이 필요하다.

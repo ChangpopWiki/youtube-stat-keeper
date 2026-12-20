@@ -96,7 +96,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.ToTable("collection_runs");
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id");
-            entity.Property(e => e.SnapshotDate).HasColumnName("snapshot_date");
             entity.Property(e => e.Trigger).HasColumnName("trigger").HasConversion<string>().HasMaxLength(EnumMaxLength);
             entity.Property(e => e.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(EnumMaxLength);
             entity.Property(e => e.StartedAt).HasColumnName("started_at");
@@ -113,8 +112,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(e => e.UntrackedTransitionCount).HasColumnName("untracked_transition_count");
             entity.Property(e => e.QuotaUnits).HasColumnName("quota_units");
 
-            // 날짜별 상태 조회용 인덱스를 둡니다.
-            entity.HasIndex(e => new { e.SnapshotDate, e.Status });
+            // 예정 시각 이후의 run 조회와 시작 시각순 정렬에 쓸 인덱스를 둡니다.
+            entity.HasIndex(e => e.StartedAt);
 
             // 실행 중인 run을 하나로 제한합니다(상주 서비스와 즉시 수집 CLI의 동시 쓰기를 막기 위해).
             entity.HasIndex(e => e.Status)

@@ -7,6 +7,7 @@ services:
       - VideoSource__Type=${VIDEO_SOURCE_TYPE}
       - VideoSource__Url=${VIDEO_SOURCE_URL}
       - Collection__TimeKst=${COLLECTION_TIME_KST:-00:00}
+      - Collection__Interval=${COLLECTION_INTERVAL:-1.00:00:00}
     volumes:
       - ./var:/app/data
     restart: unless-stopped

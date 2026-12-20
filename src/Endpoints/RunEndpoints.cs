@@ -62,18 +62,18 @@ public static class RunEndpoints
     private static async Task<JsonHttpResult<HealthResponse>> GetHealthAsync(
         RunStore runStore, IOptions<CollectionOptions> options, TimeProvider time, CancellationToken cancellationToken)
     {
-        // 마지막 성공 run과, 지금쯤 성공했어야 하는 날짜의 run을 읽습니다.
+        // 마지막 성공 run과, 지금쯤 채워졌어야 하는 예정분의 run을 읽습니다.
         DateTime nowUtc = time.UtcNow;
         Run? lastSucceeded = await runStore.FindLastSucceededAsync(cancellationToken);
-        IReadOnlyList<Run> expectedDateRuns = await runStore.ListOnDateOrRunningAsync(
-            RunHealth.ExpectedSnapshotDate(nowUtc, options.Value), cancellationToken);
+        IReadOnlyList<Run> scheduledRuns = await runStore.ListStartedSinceOrRunningAsync(
+            RunSchedule.LastScheduledUtc(nowUtc, options.Value), cancellationToken);
 
         // 판정하고 상태 코드와 함께 돌려줍니다.
-        HealthEvaluation evaluation = RunHealth.Evaluate(nowUtc, options.Value, lastSucceeded, expectedDateRuns);
+        HealthEvaluation evaluation = RunHealth.Evaluate(nowUtc, options.Value, lastSucceeded, scheduledRuns);
         var body = new HealthResponse(
             evaluation.IsHealthy ? "Healthy" : "Unhealthy",
             evaluation.Reason,
-            evaluation.ExpectedSnapshotDate,
+            evaluation.ExpectedScheduledAt,
             lastSucceeded is null ? null : RunResponse.From(lastSucceeded));
         int statusCode = evaluation.IsHealthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable;
         return TypedResults.Json(body, statusCode: statusCode);
@@ -85,10 +85,10 @@ public static class RunEndpoints
 /// </summary>
 /// <param name="Status">"Healthy" 또는 "Unhealthy".</param>
 /// <param name="Reason">판정 근거.</param>
-/// <param name="ExpectedSnapshotDate">지금쯤 성공했어야 하는 스냅숏 날짜(KST).</param>
+/// <param name="ExpectedScheduledAt">지금쯤 성공한 run이 그 뒤에 있어야 하는 예정 UTC 시각.</param>
 /// <param name="LastSucceededRun">마지막으로 성공한 run. 없으면 null.</param>
 public sealed record HealthResponse(
     string Status,
     string Reason,
-    DateOnly ExpectedSnapshotDate,
+    DateTime ExpectedScheduledAt,
     RunResponse? LastSucceededRun);

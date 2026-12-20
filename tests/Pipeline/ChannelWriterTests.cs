@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using YoutubeStatKeeper.Service;
 using YoutubeStatKeeper.Service.Data;
 using YoutubeStatKeeper.Service.Models;
 using YoutubeStatKeeper.Service.Pipeline;
@@ -70,12 +71,12 @@ public class ChannelWriterTests : IDisposable
         ChannelMetadataHistory metadataHistory = await verifyContext.ChannelMetadataHistories.SingleAsync();
         await Assert.That(metadataHistory.ChannelId).IsEqualTo("ch1");
         await Assert.That(metadataHistory.Metadata).IsEqualTo(dto.Metadata);
-        await Assert.That(metadataHistory.RecordedDate).IsEqualTo(run.SnapshotDate);
+        await Assert.That(metadataHistory.RecordedDate).IsEqualTo(KstDate.DateOf(run.StartedAt));
         await Assert.That(metadataHistory.RunId).IsEqualTo(run.Id);
         ChannelStatusHistory statusHistory = await verifyContext.ChannelStatusHistories.SingleAsync();
         await Assert.That(statusHistory.ChannelId).IsEqualTo("ch1");
         await Assert.That(statusHistory.Status).IsEqualTo(TrackingStatus.Available);
-        await Assert.That(statusHistory.RecordedDate).IsEqualTo(run.SnapshotDate);
+        await Assert.That(statusHistory.RecordedDate).IsEqualTo(KstDate.DateOf(run.StartedAt));
         await Assert.That(statusHistory.RunId).IsEqualTo(run.Id);
     }
 

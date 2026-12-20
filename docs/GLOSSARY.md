@@ -8,7 +8,7 @@
 
 | 용어 | 코드 / CLI | 뜻 |
 |---|---|---|
-| 상주 서비스 | `RunScheduler` | 웹 API와 스케줄러를 함께 띄워 두고 계속 실행하는 프로세스입니다. 매일 자동으로 수집합니다. |
+| 상주 서비스 | `RunScheduler` | 웹 API와 스케줄러를 함께 띄워 두고 계속 실행하는 프로세스입니다. 예정 시각마다 자동으로 수집합니다. |
 | 즉시 수집 | `--collect-now` | 스케줄과 관계없이 수집을 한 번만 실행하고 끝나는 프로세스입니다. |
 
 ## 추적 대상
@@ -77,20 +77,21 @@ run 하나는 Fetch → Guard → Apply 순서로 진행합니다(`RunPipeline`)
 | 상태 이력 | `video_status_history`, `channel_status_history` / `VideoStatusHistory`, `ChannelStatusHistory` | 상태 전이마다 한 행씩 남기는 기록입니다. |
 | 통계 이력 | `video_stats_history`, `channel_stats_history` / `VideoStatsHistory`, `ChannelStatsHistory` | 성공한 run마다 반환된 추적 대상 하나당 한 행씩 남기는 조회수 등의 통계입니다. 키는 (대상, run)이고, 한 번 쓴 행은 바꾸지 않습니다. |
 | 수집 시각 | API `collectedAt` | 통계 이력 항목을 남긴 run의 시작 시각(`StartedAt`)입니다. |
-| 스냅숏 날짜 | `SnapshotDate`, API `snapshotDate` | run을 시작한 KST 날짜입니다. 스케줄 판정과 이력의 기록 날짜에 씁니다. |
-| 기록 날짜 | `RecordedDate`, API `recordedDate` | 이력 행을 남긴 run의 스냅숏 날짜입니다. 값은 스냅숏 날짜와 같고, "그날 변경을 발견했다"는 뜻을 드러내려고 이력 행에서만 이 이름을 씁니다. |
+| 기록 날짜 | `RecordedDate`, API `recordedDate` | 이력 행을 남긴 run이 시작한 KST 날짜입니다. 이력을 날짜로 훑어볼 때 씁니다. 같은 날의 이력이 여럿이면 `runId`로 구분합니다. |
 | KST | `KstDate` | 날짜는 모두 한국 시간(UTC+9) 기준입니다. 시각은 UTC로 저장하고 응답합니다. |
 
 ## 스케줄과 상태 점검
 
 | 용어 | 코드 | 뜻 |
 |---|---|---|
-| 일일 수집 시각 | 설정 `Collection:TimeKst` | 매일 자동 수집을 시작하는 KST 시각(`HH:mm`)입니다. |
-| 예정 시각 | `RunSchedule.LastScheduledUtc` | 특정 날짜의 일일 수집 시각을 UTC 시점으로 바꾼 값입니다. `LastScheduledUtc`는 지금을 기준으로 가장 최근에 지난 예정 시각을 구합니다. |
-| 기대 날짜 | `RunHealth.ExpectedSnapshotDate` | 가장 최근에 지난 예정 시각의 KST 날짜입니다. 지금쯤이면 이 날짜의 run이 성공해 있어야 합니다. 일일 수집 시각이 자정이 아니면 "오늘"과 다를 수 있습니다. |
+| 기준 시각 | 설정 `Collection:TimeKst` | 예정 시각을 세기 시작하는 KST 시각(`HH:mm`)입니다. |
+| 수집 간격 | 설정 `Collection:Interval` | 예정 시각 사이의 간격입니다. 기본은 하루입니다. |
+| 예정 시각 | `RunSchedule.LastScheduledUtc` | 기준 시각부터 수집 간격마다 돌아오는 자동 수집 시점입니다. `LastScheduledUtc`는 지금을 기준으로 가장 최근에 지난 예정 시각을 구합니다. |
+| 예정분 | `RunSchedule.Decide` | 한 예정 시각에 해야 할 수집입니다. 그 예정 시각 이후에 시작해 성공한 run(수동 포함)이 있으면 채워집니다. |
+| 기대 예정 시각 | `HealthEvaluation.ExpectedScheduledAt`, API `expectedScheduledAt` | 가장 최근에 지난 예정 시각입니다. 지금쯤이면 그 뒤에 시작한 run이 성공해 있어야 합니다. |
 | 지금 실행 | `ScheduleDecision.IsDueNow` | 스케줄러가 더 기다리지 않고 지금 run을 시작해야 하는 상태입니다. |
-| 재시도 간격 | 설정 `Collection:RetryInterval` | run이 Failed나 Aborted로 끝난 뒤, 같은 날 다음 run을 시작하기까지 기다리는 시간입니다. |
-| 자동 실행 횟수 | 설정 `Collection:MaxRunsPerDay` | 하루에 스케줄러가 시작할 수 있는 run 수입니다. 즉시 수집은 세지 않습니다. |
+| 재시도 간격 | 설정 `Collection:RetryInterval` | run이 Failed나 Aborted로 끝난 뒤, 같은 예정분의 다음 run을 시작하기까지 기다리는 시간입니다. |
+| 자동 실행 횟수 | 설정 `Collection:MaxRunsPerSchedule` | 예정분 하나에 스케줄러가 시작할 수 있는 run 수입니다. 즉시 수집은 세지 않습니다. |
 | 재시도 기간 | `RunSchedule.RetryWindow` | 재시도 간격 × 자동 실행 횟수입니다. 시도 사이 간격은 횟수보다 하나 적지만, run마다 걸리는 시간을 감안해 간격 한 번만큼 여유를 둡니다. |
-| 남은 시도 | `RunSchedule.HasAttemptLeft` | 기대 날짜의 run이 실행 중이거나, 그 날짜가 아직 지나지 않았고 자동 실행 횟수가 남은 상태입니다. |
-| 상태 점검 | `RunHealth.Evaluate`, `GET /health` | 기대 날짜까지 성공한 run이 있으면 정상(200)입니다. 예정 시각 뒤 재시도 기간 안이고 남은 시도가 있으면, 전날까지만 성공했어도 정상으로 봅니다. 그 밖에는 비정상(503)입니다. |
+| 남은 시도 | `RunSchedule.HasAttemptLeft` | 그 예정분의 run이 실행 중이거나, 다음 예정 시각이 아직 오지 않았고 자동 실행 횟수가 남은 상태입니다. |
+| 상태 점검 | `RunHealth.Evaluate`, `GET /health` | 기대 예정 시각 뒤에 시작해 성공한 run이 있으면 정상(200)입니다. 예정 시각 뒤 재시도 기간 안이고 남은 시도가 있으면, 직전 예정분까지만 성공했어도 정상으로 봅니다. 그 밖에는 비정상(503)입니다. |

@@ -20,8 +20,9 @@ public class CollectionOptionsTests
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Collection:TimeKst"] = "09:30",
+                ["Collection:Interval"] = "06:00:00",
                 ["Collection:RetryInterval"] = "00:30:00",
-                ["Collection:MaxRunsPerDay"] = "2",
+                ["Collection:MaxRunsPerSchedule"] = "2",
             })
             .Build();
 
@@ -32,15 +33,16 @@ public class CollectionOptionsTests
         // Assert
         // 설정한 값이 모두 들어와야 합니다.
         await Assert.That(options?.TimeKst).IsEqualTo(new TimeOnly(9, 30));
+        await Assert.That(options?.Interval).IsEqualTo(TimeSpan.FromHours(6));
         await Assert.That(options?.RetryInterval).IsEqualTo(TimeSpan.FromMinutes(30));
-        await Assert.That(options?.MaxRunsPerDay).IsEqualTo(2);
+        await Assert.That(options?.MaxRunsPerSchedule).IsEqualTo(2);
     }
 
     /// <summary>
-    /// 기본값이 자정, 1시간 간격, 하루 4회인지 확인합니다.
+    /// 기본값이 자정 기준 하루 간격, 1시간 재시도 간격, 예정 시각당 4회인지 확인합니다.
     /// </summary>
     [Test]
-    public async Task Constructor_NoValues_DefaultsToMidnightOneHourFourRuns()
+    public async Task Constructor_NoValues_DefaultsToDailyAtMidnightOneHourFourRuns()
     {
         // Act
         // 기본값으로 만듭니다.
@@ -49,8 +51,9 @@ public class CollectionOptionsTests
         // Assert
         // 기본값이어야 합니다.
         await Assert.That(options.TimeKst).IsEqualTo(new TimeOnly(0, 0));
+        await Assert.That(options.Interval).IsEqualTo(TimeSpan.FromDays(1));
         await Assert.That(options.RetryInterval).IsEqualTo(TimeSpan.FromHours(1));
-        await Assert.That(options.MaxRunsPerDay).IsEqualTo(4);
+        await Assert.That(options.MaxRunsPerSchedule).IsEqualTo(4);
     }
 
     /// <summary>

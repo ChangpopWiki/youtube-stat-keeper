@@ -63,7 +63,7 @@ public class ChannelWriter(AppDbContext dbContext, TimeProvider time)
     {
         ChannelId = dto.ChannelId,
         Metadata = dto.Metadata,
-        RecordedDate = run.SnapshotDate,
+        RecordedDate = KstDate.DateOf(run.StartedAt),
         RunId = run.Id
     };
 
@@ -78,7 +78,7 @@ public class ChannelWriter(AppDbContext dbContext, TimeProvider time)
     {
         ChannelId = id,
         Status = status,
-        RecordedDate = run.SnapshotDate,
+        RecordedDate = KstDate.DateOf(run.StartedAt),
         RunId = run.Id
     };
 }

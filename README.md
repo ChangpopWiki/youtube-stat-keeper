@@ -1,8 +1,8 @@
 # YoutubeStatKeeper
 
-창팝위키에 등재된 창팝 영상의 유튜브 통계를 매일 기록하고, 그 기록을 다시 창팝위키에 제공하는 서비스.
+창팝위키에 등재된 창팝 영상의 유튜브 통계를 정해진 간격(기본 하루)마다 기록하고, 그 기록을 다시 창팝위키에 제공하는 서비스.
 
-유튜브는 지나간 날짜의 조회수를 알려주지 않습니다. 그날 기록하지 않은 통계는 다시 얻을 수 없으므로, 이 서비스가 매일 한 번씩 남겨 둡니다.
+유튜브는 지나간 날짜의 조회수를 알려주지 않습니다. 그때 기록하지 않은 통계는 다시 얻을 수 없으므로, 이 서비스가 정해진 간격마다 남겨 둡니다.
 
 1. 창팝위키의 Cargo 테이블에서 등재된 영상 ID 목록을 읽습니다.
 2. YouTube Data API로 각 영상과 그 영상을 올린 채널의 메타데이터·통계(조회수, 좋아요, 댓글 수 등)를 수집해, 수집할 때마다 따로 저장합니다.
@@ -65,7 +65,7 @@ dotnet run -- --collect-now
 
 실패하거나 다른 수집이 실행 중이면 종료 코드 1로 끝납니다. 비정상 종료로 남은 실행 중 기록은 상주 서비스가 기동할 때 정리하므로, 그런 기록이 남아 있으면 서비스를 먼저 띄워야 즉시 수집이 됩니다. 프로덕션 컨테이너에서는 전용 서비스 없이 `docker compose run --rm youtube-stat-keeper --collect-now`로 실행합니다.
 
-오늘 이미 성공한 수집이 있어도 다시 수집합니다. 성공하면 그 시점의 통계가 앞선 기록과 별개로 하나 더 남고, 실패하면 아무것도 남기지 않습니다. 모든 실행(성공·실패)은 `collection_runs` 테이블에 기록됩니다.
+이번 예정분을 이미 수집했어도 다시 수집합니다. 성공하면 그 시점의 통계가 앞선 기록과 별개로 하나 더 남고, 실패하면 아무것도 남기지 않습니다. 모든 실행(성공·실패)은 `collection_runs` 테이블에 기록됩니다.
 
 ## 설정
 
@@ -76,9 +76,10 @@ dotnet run -- --collect-now
 | `YouTube:ApiKey` | YouTube Data API 키 | (필수) |
 | `VideoSource:Type` | 소스 종류: `cargo` \| `text` | (필수) |
 | `VideoSource:Url` | 추적할 video_id 목록을 반환하는 HTTP 엔드포인트 | (필수) |
-| `Collection:TimeKst` | 일일 수집 시각 (KST, `HH:mm` 형식) | `"00:00"` |
-| `Collection:RetryInterval` | 실패 후 같은 날 재시도 간격 | `"01:00:00"` |
-| `Collection:MaxRunsPerDay` | 하루 최대 자동 실행 횟수 | `4` |
+| `Collection:TimeKst` | 예정 시각의 기준이 되는 KST 시각 (`HH:mm` 형식) | `"00:00"` |
+| `Collection:Interval` | 자동 수집 간격 (`TimeKst`부터 이 간격마다 예정 시각) | `"1.00:00:00"` |
+| `Collection:RetryInterval` | 실패 후 같은 예정분 안에서 다시 시도하기까지의 간격 | `"01:00:00"` |
+| `Collection:MaxRunsPerSchedule` | 예정 시각 하나당 최대 자동 실행 횟수 | `4` |
 | `Collection:SourceShrinkThreshold` | 직전 성공 대비 소스 ID 수·반환 영상 수가 이 비율 미만이면 수집 중단 | `0.5` |
 | `ConnectionStrings:Default` | SQLite 연결 문자열(상대 경로는 ContentRoot 기준) | `"Data Source=data/youtube-stat-keeper.db"` |
 
@@ -143,7 +144,7 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 | `GET /health` | 마지막 성공 수집이 스케줄을 따라오고 있으면 200, 아니면 503 |
 
 - 통계 시계열의 `from`, `to`는 `yyyy-MM-dd` 형식의 KST 날짜 (선택, 둘 다 포함). 그 run이 시작한 시각으로 거른다.
-- 시각(`publishedAt`, `startedAt`, `collectedAt` 등)은 UTC(ISO 8601, `Z`), 날짜(`snapshotDate`, `recordedDate`)는 KST 기준.
+- 시각(`publishedAt`, `startedAt`, `collectedAt` 등)은 UTC(ISO 8601, `Z`), 날짜(`recordedDate`, run이 시작한 날짜)는 KST 기준.
 - 추적 상태 `status`: `Available` | `Unavailable` | `Untracked`.
 - 이력·통계 항목의 `runId`는 `/collection-runs`의 `id`와 대응한다.
 
@@ -196,7 +197,7 @@ flowchart TD
 - **Fetch**는 네트워크만 쓰고 DB에는 쓰지 않습니다. 재시도가 모두 실패하면 일부만 반영하지 않고 run 전체가 Failed로 끝납니다.
 - **Guard**는 [소스 이상 가드](#소스-이상-가드)입니다. 소스나 API 응답이 비정상적으로 줄었으면 아무것도 반영하지 않습니다.
 - **Apply**는 DB만 쓰고 트랜잭션 하나로 처리합니다. 소스에 있고 API 응답에 있는 대상은 `Available`, 소스에 있지만 응답에 없는 대상은 `Unavailable`, 소스에서 빠진 대상은 `Untracked`가 됩니다. 상태가 바뀌어도 기존 데이터는 지우지 않습니다.
-- 예약 run이 Failed나 Aborted로 끝나면 스케줄러가 `RetryInterval` 뒤에 같은 날 다시 시도하며, 하루 `MaxRunsPerDay`회까지 자동으로 실행합니다.
+- 예약 run이 Failed나 Aborted로 끝나면 스케줄러가 `RetryInterval` 뒤에 다시 시도하며, 다음 예정 시각 전까지 예정분마다 `MaxRunsPerSchedule`회까지 자동으로 실행합니다.
 
 run 하나의 상태는 다음과 같이 바뀝니다. 모든 run은 `collection_runs`에 남습니다.
 

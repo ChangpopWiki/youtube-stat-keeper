@@ -1,7 +1,7 @@
 namespace YoutubeStatKeeper.Service;
 
 /// <summary>
-/// 일일 수집의 시각, 재시도, 소스 이상 가드를 정하는 설정입니다.
+/// 자동 수집의 예정 시각, 재시도, 소스 이상 가드를 정하는 설정입니다.
 /// </summary>
 public class CollectionOptions
 {
@@ -11,19 +11,24 @@ public class CollectionOptions
     public const string SectionName = "Collection";
 
     /// <summary>
-    /// 일일 수집 시각(KST)을 가져오거나 설정합니다.
+    /// 예정 시각의 기준이 되는 KST 시각을 가져오거나 설정합니다. 이 시각부터 <see cref="Interval"/>마다 자동 수집합니다.
     /// </summary>
     public TimeOnly TimeKst { get; set; } = new(0, 0);
 
     /// <summary>
-    /// 실패 후 같은 KST 날짜 안에서 다시 시도하기까지의 간격을 가져오거나 설정합니다.
+    /// 자동 수집 간격을 가져오거나 설정합니다.
+    /// </summary>
+    public TimeSpan Interval { get; set; } = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// 실패 후 같은 예정분 안에서 다시 시도하기까지의 간격을 가져오거나 설정합니다.
     /// </summary>
     public TimeSpan RetryInterval { get; set; } = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// 하루 최대 자동(Scheduled) 실행 횟수를 가져오거나 설정합니다.
+    /// 예정 시각 하나당 최대 자동(Scheduled) 실행 횟수를 가져오거나 설정합니다.
     /// </summary>
-    public int MaxRunsPerDay { get; set; } = 4;
+    public int MaxRunsPerSchedule { get; set; } = 4;
 
     /// <summary>
     /// 소스 이상 가드의 하한 비율을 가져오거나 설정합니다.

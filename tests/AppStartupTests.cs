@@ -236,7 +236,6 @@ public class AppStartupTests : IDisposable
         await AppStartup.InitializeDatabaseAsync(connectionString, dbContext, NullLogger.Instance);
         dbContext.Runs.Add(new Run
         {
-            SnapshotDate = DateOnly.FromDateTime(DateTime.UtcNow),
             Trigger = RunTrigger.Scheduled,
             Status = RunStatus.Running,
             StartedAt = DateTime.UtcNow

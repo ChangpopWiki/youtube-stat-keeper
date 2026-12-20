@@ -39,13 +39,15 @@ public static class ChangeEndpoints
             });
         }
 
-        // 시작 run의 날짜를 읽습니다. 0은 처음부터라는 뜻이고, 그 밖에 없는 run이면 시작 시점을 정할 수 없어 멈춥니다.
+        // 시작 run이 시작한 KST 날짜를 구합니다. 0은 처음부터라는 뜻이고, 그 밖에 없는 run이면 시작 시점을 정할 수 없어 멈춥니다.
         DateOnly? fromDate = from == 0
             ? DateOnly.MinValue
             : await dbContext.Runs
                 .Where(r => r.Id == from)
-                .Select(r => (DateOnly?)r.SnapshotDate)
-                .FirstOrDefaultAsync(cancellationToken);
+                .Select(r => (DateTime?)r.StartedAt)
+                .FirstOrDefaultAsync(cancellationToken) is { } fromStartedAt
+                ? KstDate.DateOf(fromStartedAt)
+                : null;
         if (fromDate is null)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]>

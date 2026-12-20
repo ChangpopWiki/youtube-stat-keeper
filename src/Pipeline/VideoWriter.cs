@@ -62,7 +62,7 @@ public class VideoWriter(AppDbContext dbContext, TimeProvider time)
     {
         VideoId = dto.VideoId,
         Metadata = dto.Metadata,
-        RecordedDate = run.SnapshotDate,
+        RecordedDate = KstDate.DateOf(run.StartedAt),
         RunId = run.Id
     };
 
@@ -77,7 +77,7 @@ public class VideoWriter(AppDbContext dbContext, TimeProvider time)
     {
         VideoId = id,
         Status = status,
-        RecordedDate = run.SnapshotDate,
+        RecordedDate = KstDate.DateOf(run.StartedAt),
         RunId = run.Id
     };
 }

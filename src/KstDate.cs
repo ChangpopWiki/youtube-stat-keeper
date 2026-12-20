@@ -40,7 +40,7 @@ internal static class KstDate
 }
 
 /// <summary>
-/// <see cref="TimeProvider"/>에서 UTC 시각과 KST 날짜를 바로 읽게 하는 확장입니다.
+/// <see cref="TimeProvider"/>에서 UTC 시각을 바로 읽게 하는 확장입니다.
 /// </summary>
 internal static class TimeProviderExtensions
 {
@@ -50,10 +50,5 @@ internal static class TimeProviderExtensions
         /// 현재 UTC 시각을 가져옵니다.
         /// </summary>
         public DateTime UtcNow => time.GetUtcNow().UtcDateTime;
-
-        /// <summary>
-        /// 오늘의 KST 날짜를 가져옵니다.
-        /// </summary>
-        public DateOnly KstToday => KstDate.DateOf(time.UtcNow);
     }
 }

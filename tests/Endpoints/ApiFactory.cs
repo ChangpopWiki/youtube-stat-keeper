@@ -14,8 +14,12 @@ namespace YoutubeStatKeeper.Tests.Endpoints;
 /// 수집 백그라운드 서비스는 제거합니다.
 /// </summary>
 /// <param name="apiKey">YouTube API 키. null이면 설정하지 않습니다.</param>
-/// <param name="timeKst">일일 수집 시각(KST).</param>
-public sealed class ApiFactory(string? apiKey = "dummy", string timeKst = "00:00") : WebApplicationFactory<Program>
+/// <param name="timeKst">예정 시각의 기준이 되는 KST 시각.</param>
+/// <param name="settings">더 넣을 설정. null이면 넣지 않습니다.</param>
+public sealed class ApiFactory(
+    string? apiKey = "dummy",
+    string timeKst = "00:00",
+    IReadOnlyDictionary<string, string>? settings = null) : WebApplicationFactory<Program>
 {
     // 앱이 쓸 임시 데이터베이스
     private readonly TestDatabase database = new();
@@ -33,6 +37,8 @@ public sealed class ApiFactory(string? apiKey = "dummy", string timeKst = "00:00
         builder.UseSetting("VideoSource:Type", "cargo");
         builder.UseSetting("VideoSource:Url", "https://example.invalid/api.php?action=cargoquery&fields=Id");
         builder.UseSetting("Collection:TimeKst", timeKst);
+        foreach ((string key, string value) in settings ?? new Dictionary<string, string>())
+            builder.UseSetting(key, value);
 
         // 테스트 중에 수집이 돌지 않도록 백그라운드 서비스를 뺍니다.
         builder.ConfigureTestServices(services =>

@@ -86,10 +86,14 @@ public static class ServiceCollectionExtensions
     /// <returns>같은 서비스 컬렉션.</returns>
     public static IServiceCollection AddRunPipeline(this IServiceCollection services)
     {
-        // 설정을 읽고 기동 시 검증합니다.
+        // 설정을 읽고 기동 시 검증합니다. 뜻이 바뀐 옛 키가 남아 있으면 조용히 무시되지 않도록 실패시킵니다.
         services.AddOptions<CollectionOptions>()
             .BindConfiguration(CollectionOptions.SectionName)
-            .Validate(options => options.MaxRunsPerDay >= 1, "Collection:MaxRunsPerDay는 1 이상이어야 합니다.")
+            .Validate<IConfiguration>(
+                (_, configuration) => configuration[$"{CollectionOptions.SectionName}:MaxRunsPerDay"] is null,
+                "Collection:MaxRunsPerDay는 Collection:MaxRunsPerSchedule(예정 시각 하나당 자동 실행 횟수)로 바뀌었습니다.")
+            .Validate(options => options.Interval > TimeSpan.Zero, "Collection:Interval은 0보다 커야 합니다.")
+            .Validate(options => options.MaxRunsPerSchedule >= 1, "Collection:MaxRunsPerSchedule은 1 이상이어야 합니다.")
             .Validate(options => options.RetryInterval > TimeSpan.Zero, "Collection:RetryInterval은 0보다 커야 합니다.")
             .Validate(options => options.SourceShrinkThreshold is > 0 and <= 1, "Collection:SourceShrinkThreshold는 0 초과 1 이하여야 합니다.")
             .ValidateOnStart();

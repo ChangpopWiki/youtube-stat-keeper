@@ -3,7 +3,7 @@ using YoutubeStatKeeper.Service.Models;
 namespace YoutubeStatKeeper.Service.Endpoints;
 
 // API 응답 계약. 엔티티를 직접 노출하지 않아 내부 컬럼·내비게이션이 계약에 섞이지 않게 합니다.
-// 시각은 모두 UTC, 날짜(snapshotDate/recordedDate)는 KST 기준입니다.
+// 시각은 모두 UTC, 날짜(recordedDate)는 KST 기준입니다.
 
 /// <summary>
 /// GET /videos/{videoId}의 응답 본문인 영상 정보입니다.
@@ -280,7 +280,6 @@ public sealed record StatusHistoryResponse(
 /// GET /collection-runs의 항목인 수집 run 정보입니다.
 /// </summary>
 /// <param name="Id">run ID.</param>
-/// <param name="SnapshotDate">이 run이 기록하는 스냅숏 날짜(KST).</param>
 /// <param name="Trigger">run을 시작한 계기.</param>
 /// <param name="Status">run의 진행 상태.</param>
 /// <param name="StartedAt">시작한 UTC 시각.</param>
@@ -298,7 +297,6 @@ public sealed record StatusHistoryResponse(
 /// <param name="QuotaUnits">이 run이 쓴 YouTube API 쿼터 유닛.</param>
 public sealed record RunResponse(
     int Id,
-    DateOnly SnapshotDate,
     RunTrigger Trigger,
     RunStatus Status,
     DateTime StartedAt,
@@ -321,7 +319,7 @@ public sealed record RunResponse(
     /// <param name="run">수집 run 엔티티.</param>
     /// <returns>수집 run 응답.</returns>
     public static RunResponse From(Run run) => new(
-        run.Id, run.SnapshotDate, run.Trigger, run.Status, run.StartedAt, run.FinishedAt, run.Error, run.SourceCount,
+        run.Id, run.Trigger, run.Status, run.StartedAt, run.FinishedAt, run.Error, run.SourceCount,
         run.VideoCount, run.NewVideoCount, run.VideoMetadataChangeCount,
         run.ChannelCount, run.NewChannelCount, run.ChannelMetadataChangeCount,
         run.UnavailableTransitionCount, run.UntrackedTransitionCount, run.QuotaUnits);
@@ -361,7 +359,7 @@ public sealed record TrackedChangesResponse(
 /// 한 시점의 필드 값입니다.
 /// </summary>
 /// <param name="RunId">시점을 나타내는 run의 ID. 시작 상태면 그 run 시점의 값이고, 그 밖에는 변경을 기록한 run입니다.</param>
-/// <param name="RecordedDate">그 run의 스냅숏 날짜(KST).</param>
+/// <param name="RecordedDate">그 run이 시작한 KST 날짜.</param>
 /// <param name="Values">
 /// 필드 이름별 값. 메타데이터 필드는 메타데이터 이력 응답의 속성 이름을 쓰고, 추적 상태는 "status"입니다.
 /// </param>
