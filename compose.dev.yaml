@@ -30,6 +30,8 @@ services:
     build:
       dockerfile: Dockerfile.dev
     profiles: ["ops"]
+    # dotnet run이 PID 1이면 수집이 끝나 앱이 종료돼도 dotnet run이 빠져나오지 않아 컨테이너가 남는다 — init을 PID 1로 둔다
+    init: true
     entrypoint: dotnet run --project src --no-launch-profile --artifacts-path /artifacts --
     command: ["--collect-now"]
     environment:
