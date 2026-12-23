@@ -162,6 +162,7 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 - 조회수 증가 순위에서 `from` run 뒤에 게시한 영상은 0에서 시작한 것으로 센다. 그 밖에 시작이나 끝의 조회수를 모르는 영상은 빼고, 그 수를 `excluded`에 담는다.
 - 조회수 돌파 기록에서 영상은 `lastBelow`(기준 미만이던 마지막 기록)와 `firstReached`(기준 이상이 된 첫 기록)의 `collectedAt` 사이에 기준을 넘었다. 첫 기록부터 기준 이상이면 `lastBelow`가 `null`이며, 게시한 뒤 `firstReached` 전에 넘었다는 것만 알 수 있다.
 - 조회수 돌파 기록은 `lastBelow`의 `collectedAt`이 늦은 순이며, `null`이면 `publishedAt`을 대신 쓴다. 조회수가 줄어 기준 아래로 내려간 영상은 담지 않는다.
+- `/videos/{videoId}`와 `/channels/{channelId}`, 그 아래의 이력 조회는 없는 ID면 404. 이력 조회에서 ID는 있지만 조건에 맞는 기록이 없으면 빈 목록.
 - 통계 시계열의 `from`, `to`는 `yyyy-MM-dd` 형식의 KST 날짜 (선택, 둘 다 포함). 그 run이 시작한 시각으로 거른다.
 - 시각(`publishedAt`, `startedAt`, `collectedAt`, `statusSince` 등)은 UTC(ISO 8601, `Z`), 날짜(`recordedDate`, run이 시작한 날짜)는 KST 기준.
 - 추적 상태 `status`: `Available` | `Unavailable` | `Untracked`.

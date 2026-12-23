@@ -149,20 +149,25 @@ public static class VideoEndpoints
     /// </summary>
     /// <remarks>
     /// 성공한 수집마다 한 항목씩, 이른 순서로 나옵니다. 추이 그래프를 그릴 때 쓸 수 있습니다.
+    /// 기간 안에 기록이 없으면 빈 목록이, 없는 영상 ID면 404가 나옵니다.
     /// </remarks>
     /// <param name="videoId">영상 ID.</param>
     /// <param name="from">시작 날짜(KST, 포함). 없으면 처음부터.</param>
     /// <param name="to">끝 날짜(KST, 포함). 없으면 끝까지.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
-    /// <returns>run별 통계 목록.</returns>
-    internal static async Task<Ok<List<VideoStatsResponse>>> GetVideoHistoryAsync(
+    /// <returns>run별 통계 목록. 없는 영상이면 404.</returns>
+    internal static async Task<Results<Ok<List<VideoStatsResponse>>, NotFound>> GetVideoHistoryAsync(
         string videoId,
         DateOnly? from,
         DateOnly? to,
         AppDbContext dbContext,
         CancellationToken cancellationToken)
     {
+        // 없는 영상이면 기록이 없는 영상과 구별되도록 404로 알립니다.
+        if (await dbContext.Videos.AnyAsync(v => v.VideoId == videoId, cancellationToken) is false)
+            return TypedResults.NotFound();
+
         // 범위 안에 시작한 run이 남긴 영상의 통계를 수집 시각순으로 읽어 응답으로 바꿉니다.
         IQueryable<Run> runs = dbContext.Runs.AsNoTracking().StartedWithin(from, to);
         List<VideoStatsResponse> history = await dbContext.VideoStatsHistories
@@ -179,17 +184,21 @@ public static class VideoEndpoints
     /// GET /videos/{videoId}/metadata-history 요청을 처리하며, 메타데이터 이력을 최신순으로 반환합니다.
     /// </summary>
     /// <remarks>
-    /// 제목이나 설명 같은 정보가 바뀔 때마다 한 항목씩, 최신순으로 나옵니다.
+    /// 제목이나 설명 같은 정보가 바뀔 때마다 한 항목씩, 최신순으로 나옵니다. 없는 영상 ID면 404가 나옵니다.
     /// </remarks>
     /// <param name="videoId">영상 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
-    /// <returns>메타데이터 이력 목록.</returns>
-    internal static async Task<Ok<List<VideoMetadataResponse>>> GetVideoMetadataHistoryAsync(
+    /// <returns>메타데이터 이력 목록. 없는 영상이면 404.</returns>
+    internal static async Task<Results<Ok<List<VideoMetadataResponse>>, NotFound>> GetVideoMetadataHistoryAsync(
         string videoId,
         AppDbContext dbContext,
         CancellationToken cancellationToken)
     {
+        // 없는 영상이면 기록이 없는 영상과 구별되도록 404로 알립니다.
+        if (await dbContext.Videos.AnyAsync(v => v.VideoId == videoId, cancellationToken) is false)
+            return TypedResults.NotFound();
+
         // 최신순으로 읽습니다.
         List<VideoMetadataHistory> history = await dbContext.VideoMetadataHistories
             .AsNoTracking()
@@ -206,17 +215,21 @@ public static class VideoEndpoints
     /// GET /videos/{videoId}/status-history 요청을 처리하며, 상태 이력을 최신순으로 반환합니다.
     /// </summary>
     /// <remarks>
-    /// 추적 상태가 바뀔 때마다 한 항목씩, 최신순으로 나옵니다.
+    /// 추적 상태가 바뀔 때마다 한 항목씩, 최신순으로 나옵니다. 없는 영상 ID면 404가 나옵니다.
     /// </remarks>
     /// <param name="videoId">영상 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
-    /// <returns>상태 이력 목록.</returns>
-    internal static async Task<Ok<List<StatusHistoryResponse>>> GetVideoStatusHistoryAsync(
+    /// <returns>상태 이력 목록. 없는 영상이면 404.</returns>
+    internal static async Task<Results<Ok<List<StatusHistoryResponse>>, NotFound>> GetVideoStatusHistoryAsync(
         string videoId,
         AppDbContext dbContext,
         CancellationToken cancellationToken)
     {
+        // 없는 영상이면 기록이 없는 영상과 구별되도록 404로 알립니다.
+        if (await dbContext.Videos.AnyAsync(v => v.VideoId == videoId, cancellationToken) is false)
+            return TypedResults.NotFound();
+
         // 최신순으로 읽습니다.
         List<VideoStatusHistory> history = await dbContext.VideoStatusHistories
             .AsNoTracking()

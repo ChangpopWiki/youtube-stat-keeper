@@ -581,6 +581,41 @@ public class ApiEndpointTests
     }
 
     /// <summary>
+    /// 이력 조회가 없는 영상·채널이면 404를, 있지만 기록이 없으면 빈 목록을 반환하는지 확인합니다.
+    /// </summary>
+    [Test]
+    [Arguments("/videos", "history")]
+    [Arguments("/videos", "metadata-history")]
+    [Arguments("/videos", "status-history")]
+    [Arguments("/channels", "history")]
+    [Arguments("/channels", "metadata-history")]
+    [Arguments("/channels", "status-history")]
+    public async Task GetHistory_UnknownOrEmpty_Returns404OrEmptyList(string collection, string history)
+    {
+        // Arrange
+        // 이력 없이 영상 하나와 채널 하나만 넣습니다.
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            dbContext.Videos.Add(NewVideo("known"));
+            dbContext.Channels.Add(NewChannel("known"));
+            return Task.CompletedTask;
+        });
+        HttpClient client = factory.CreateClient();
+
+        // Act
+        // 없는 ID와 있는 ID로 요청합니다.
+        using HttpResponseMessage unknown = await client.GetAsync($"{collection}/unknown/{history}");
+        JsonElement empty = await GetJsonAsync(client, $"{collection}/known/{history}");
+
+        // Assert
+        // 없는 ID는 404, 있는 ID는 빈 목록이어야 합니다.
+        await Assert.That(unknown.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+        await Assert.That(empty.ValueKind).IsEqualTo(JsonValueKind.Array);
+        await Assert.That(empty.GetArrayLength()).IsEqualTo(0);
+    }
+
+    /// <summary>
     /// 상태 이력이 계약 필드만 내보내는지 확인합니다.
     /// </summary>
     [Test]

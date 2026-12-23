@@ -112,20 +112,25 @@ public static class ChannelEndpoints
     /// </summary>
     /// <remarks>
     /// 성공한 수집마다 한 항목씩, 이른 순서로 나옵니다. 추이 그래프를 그릴 때 쓸 수 있습니다.
+    /// 기간 안에 기록이 없으면 빈 목록이, 없는 채널 ID면 404가 나옵니다.
     /// </remarks>
     /// <param name="channelId">채널 ID.</param>
     /// <param name="from">시작 날짜(KST, 포함). 없으면 처음부터.</param>
     /// <param name="to">끝 날짜(KST, 포함). 없으면 끝까지.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
-    /// <returns>run별 통계 목록.</returns>
-    internal static async Task<Ok<List<ChannelStatsResponse>>> GetChannelHistoryAsync(
+    /// <returns>run별 통계 목록. 없는 채널이면 404.</returns>
+    internal static async Task<Results<Ok<List<ChannelStatsResponse>>, NotFound>> GetChannelHistoryAsync(
         string channelId,
         DateOnly? from,
         DateOnly? to,
         AppDbContext dbContext,
         CancellationToken cancellationToken)
     {
+        // 없는 채널이면 기록이 없는 채널과 구별되도록 404로 알립니다.
+        if (await dbContext.Channels.AnyAsync(c => c.ChannelId == channelId, cancellationToken) is false)
+            return TypedResults.NotFound();
+
         // 범위 안에 시작한 run이 남긴 채널의 통계를 수집 시각순으로 읽어 응답으로 바꿉니다.
         IQueryable<Run> runs = dbContext.Runs.AsNoTracking().StartedWithin(from, to);
         List<ChannelStatsResponse> history = await dbContext.ChannelStatsHistories
@@ -142,17 +147,21 @@ public static class ChannelEndpoints
     /// GET /channels/{channelId}/metadata-history 요청을 처리하며, 메타데이터 이력을 최신순으로 반환합니다.
     /// </summary>
     /// <remarks>
-    /// 제목이나 설명 같은 정보가 바뀔 때마다 한 항목씩, 최신순으로 나옵니다.
+    /// 제목이나 설명 같은 정보가 바뀔 때마다 한 항목씩, 최신순으로 나옵니다. 없는 채널 ID면 404가 나옵니다.
     /// </remarks>
     /// <param name="channelId">채널 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
-    /// <returns>메타데이터 이력 목록.</returns>
-    internal static async Task<Ok<List<ChannelMetadataResponse>>> GetChannelMetadataHistoryAsync(
+    /// <returns>메타데이터 이력 목록. 없는 채널이면 404.</returns>
+    internal static async Task<Results<Ok<List<ChannelMetadataResponse>>, NotFound>> GetChannelMetadataHistoryAsync(
         string channelId,
         AppDbContext dbContext,
         CancellationToken cancellationToken)
     {
+        // 없는 채널이면 기록이 없는 채널과 구별되도록 404로 알립니다.
+        if (await dbContext.Channels.AnyAsync(c => c.ChannelId == channelId, cancellationToken) is false)
+            return TypedResults.NotFound();
+
         // 최신순으로 읽습니다.
         List<ChannelMetadataHistory> history = await dbContext.ChannelMetadataHistories
             .AsNoTracking()
@@ -169,17 +178,21 @@ public static class ChannelEndpoints
     /// GET /channels/{channelId}/status-history 요청을 처리하며, 상태 이력을 최신순으로 반환합니다.
     /// </summary>
     /// <remarks>
-    /// 추적 상태가 바뀔 때마다 한 항목씩, 최신순으로 나옵니다.
+    /// 추적 상태가 바뀔 때마다 한 항목씩, 최신순으로 나옵니다. 없는 채널 ID면 404가 나옵니다.
     /// </remarks>
     /// <param name="channelId">채널 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
-    /// <returns>상태 이력 목록.</returns>
-    internal static async Task<Ok<List<StatusHistoryResponse>>> GetChannelStatusHistoryAsync(
+    /// <returns>상태 이력 목록. 없는 채널이면 404.</returns>
+    internal static async Task<Results<Ok<List<StatusHistoryResponse>>, NotFound>> GetChannelStatusHistoryAsync(
         string channelId,
         AppDbContext dbContext,
         CancellationToken cancellationToken)
     {
+        // 없는 채널이면 기록이 없는 채널과 구별되도록 404로 알립니다.
+        if (await dbContext.Channels.AnyAsync(c => c.ChannelId == channelId, cancellationToken) is false)
+            return TypedResults.NotFound();
+
         // 최신순으로 읽습니다.
         List<ChannelStatusHistory> history = await dbContext.ChannelStatusHistories
             .AsNoTracking()
