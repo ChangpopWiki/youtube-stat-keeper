@@ -44,6 +44,35 @@ public class ApiEndpointTests
     };
 
     /// <summary>
+    /// 목록 조회에 쓸 영상을 만듭니다.
+    /// </summary>
+    /// <param name="videoId">영상 ID.</param>
+    /// <param name="viewCount">조회수.</param>
+    /// <param name="channelId">채널 ID.</param>
+    /// <param name="status">추적 상태.</param>
+    /// <returns>영상.</returns>
+    private static Video NewVideo(
+        string videoId,
+        long? viewCount = null,
+        string channelId = "c1",
+        TrackingStatus status = TrackingStatus.Available) => new()
+        {
+            VideoId = videoId,
+            Metadata = MinimalMetadata with { ChannelId = channelId },
+            ViewCount = viewCount,
+            Status = status,
+            UpdatedAt = DateTime.UtcNow,
+        };
+
+    /// <summary>
+    /// 영상 목록 응답에서 영상 ID를 순서대로 콤마로 이어 돌려줍니다.
+    /// </summary>
+    /// <param name="list">영상 목록 응답.</param>
+    /// <returns>콤마로 이은 영상 ID.</returns>
+    private static string VideoIdsOf(JsonElement list) =>
+        string.Join(",", list.GetProperty("items").EnumerateArray().Select(e => e.GetProperty("videoId").GetString()));
+
+    /// <summary>
     /// 영상 응답이 계약대로 필드를 내보내고 내부 필드는 숨기는지 확인합니다.
     /// </summary>
     [Test]
@@ -125,6 +154,302 @@ public class ApiEndpointTests
         // Assert
         // 404여야 합니다.
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+    }
+
+    /// <summary>
+    /// 영상 목록이 마지막 성공 run과 요약 필드만 내보내는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetVideos_NoParameters_ReturnsSummaryAndLastSucceededRun()
+    {
+        // Arrange
+        // 성공한 run 뒤에 실패한 run을 넣고, 설명과 태그가 있는 영상을 넣습니다.
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            dbContext.Runs.Add(NewRun(Published));
+            dbContext.Runs.Add(NewRun(Published.AddDays(1), RunStatus.Failed));
+            dbContext.Videos.Add(new Video
+            {
+                VideoId = "v1",
+                Metadata = new VideoMetadata(
+                    "Title", "c1", "Ch", Published, 141, Tags: "a,b", Description: "Desc", PrivacyStatus: "unlisted"),
+                ViewCount = 30,
+                LikeCount = 20,
+                CommentCount = 10,
+                UpdatedAt = DateTime.UtcNow,
+            });
+            return Task.CompletedTask;
+        });
+
+        // Act
+        // 조건 없이 목록을 요청합니다.
+        JsonElement json = await GetJsonAsync(factory.CreateClient(), "/videos");
+
+        // Assert
+        // 마지막 성공 run과 요약 필드가 있고, 설명·태그와 내부 필드는 없어야 합니다.
+        await Assert.That(json.GetProperty("runId").GetInt32()).IsEqualTo(1);
+        await Assert.That(json.GetProperty("collectedAt").GetString()).IsEqualTo("2024-01-02T03:04:05Z");
+        await Assert.That(json.GetProperty("total").GetInt32()).IsEqualTo(1);
+        await Assert.That(json.GetProperty("missing").GetArrayLength()).IsEqualTo(0);
+        JsonElement item = json.GetProperty("items")[0];
+        await Assert.That(string.Join(",", item.EnumerateObject().Select(p => p.Name))).IsEqualTo(
+            "videoId,title,channelId,channelTitle,publishedAt,durationSeconds,privacyStatus,viewCount,likeCount,commentCount,status");
+        await Assert.That(item.GetProperty("publishedAt").GetString()).IsEqualTo("2024-01-02T03:04:05Z");
+        await Assert.That(item.GetProperty("durationSeconds").GetInt32()).IsEqualTo(141);
+        await Assert.That(item.GetProperty("privacyStatus").GetString()).IsEqualTo("unlisted");
+        await Assert.That(item.GetProperty("viewCount").GetInt64()).IsEqualTo(30L);
+        await Assert.That(item.GetProperty("likeCount").GetInt64()).IsEqualTo(20L);
+        await Assert.That(item.GetProperty("commentCount").GetInt64()).IsEqualTo(10L);
+        await Assert.That(item.GetProperty("status").GetString()).IsEqualTo("Available");
+    }
+
+    /// <summary>
+    /// 수집한 적이 없으면 run 정보가 null이고 목록이 비는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetVideos_EmptyDatabase_ReturnsNullRunAndNoItems()
+    {
+        // Arrange
+        // 빈 DB로 앱을 띄웁니다.
+        await using var factory = new ApiFactory();
+
+        // Act
+        // 목록을 요청합니다.
+        JsonElement json = await GetJsonAsync(factory.CreateClient(), "/videos");
+
+        // Assert
+        // run 정보는 null, 목록은 비어 있어야 합니다.
+        await Assert.That(json.GetProperty("runId").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(json.GetProperty("collectedAt").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(json.GetProperty("total").GetInt32()).IsEqualTo(0);
+        await Assert.That(json.GetProperty("items").GetArrayLength()).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// 정렬 기준과 방향을 따르고, 값이 같으면 영상 ID순으로, 값이 없으면 맨 뒤에 놓는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetVideos_Sort_OrdersByKeyThenIdWithMissingLast()
+    {
+        // Arrange
+        // 기준마다 순서가 다르고, 같은 값(b, a)과 빈 값(n)이 섞인 영상을 넣습니다.
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            void Add(string videoId, long? views, long? likes, long? comments, int? publishedDay) =>
+                dbContext.Videos.Add(new Video
+                {
+                    VideoId = videoId,
+                    Metadata = MinimalMetadata with
+                    {
+                        PublishedAt = publishedDay is { } day ? Published.AddDays(day) : null,
+                    },
+                    ViewCount = views,
+                    LikeCount = likes,
+                    CommentCount = comments,
+                    UpdatedAt = DateTime.UtcNow,
+                });
+            Add("n", null, null, null, null);
+            Add("b", 20, 5, 1, 3);
+            Add("a", 20, 5, 1, 3);
+            Add("c", 30, 1, 9, 2);
+            Add("d", 10, 9, 5, 4);
+            return Task.CompletedTask;
+        });
+        HttpClient client = factory.CreateClient();
+
+        // Act
+        // 정렬 기준과 방향마다 요청합니다.
+        var orders = new Dictionary<string, string>();
+        foreach (string query in new[]
+        {
+            "", "?sort=-viewCount", "?sort=viewCount", "?sort=-likeCount", "?sort=likeCount",
+            "?sort=-commentCount", "?sort=commentCount", "?sort=-publishedAt", "?sort=publishedAt",
+        })
+            orders[query] = VideoIdsOf(await GetJsonAsync(client, $"/videos{query}"));
+
+        // Assert
+        // 기본은 조회수 내림차순이고, 방향과 관계없이 a가 b보다 앞서며 n이 맨 뒤여야 합니다.
+        await Assert.That(orders[""]).IsEqualTo("c,a,b,d,n");
+        await Assert.That(orders["?sort=-viewCount"]).IsEqualTo("c,a,b,d,n");
+        await Assert.That(orders["?sort=viewCount"]).IsEqualTo("d,a,b,c,n");
+        await Assert.That(orders["?sort=-likeCount"]).IsEqualTo("d,a,b,c,n");
+        await Assert.That(orders["?sort=likeCount"]).IsEqualTo("c,a,b,d,n");
+        await Assert.That(orders["?sort=-commentCount"]).IsEqualTo("c,d,a,b,n");
+        await Assert.That(orders["?sort=commentCount"]).IsEqualTo("a,b,d,c,n");
+        await Assert.That(orders["?sort=-publishedAt"]).IsEqualTo("d,a,b,c,n");
+        await Assert.That(orders["?sort=publishedAt"]).IsEqualTo("c,a,b,d,n");
+    }
+
+    /// <summary>
+    /// limit와 offset으로 페이지를 나누고, 범위를 벗어난 값은 범위 안으로 맞추는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetVideos_Paging_SlicesAndClamps()
+    {
+        // Arrange
+        // 조회수가 모두 다른 영상을 상한보다 많이 넣습니다.
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            for (int i = 0; i < 120; i++)
+                dbContext.Videos.Add(NewVideo($"v{i:000}", viewCount: 1000 - i));
+            return Task.CompletedTask;
+        });
+        HttpClient client = factory.CreateClient();
+
+        // Act
+        // 기본값, 중간 페이지, 끝을 넘은 페이지, 범위를 벗어난 값을 각각 요청합니다.
+        JsonElement defaults = await GetJsonAsync(client, "/videos");
+        JsonElement middle = await GetJsonAsync(client, "/videos?limit=2&offset=3");
+        JsonElement beyond = await GetJsonAsync(client, "/videos?offset=500");
+        JsonElement tooMany = await GetJsonAsync(client, "/videos?limit=1000");
+        JsonElement tooSmall = await GetJsonAsync(client, "/videos?limit=0&offset=-5");
+
+        // Assert
+        // 페이지와 관계없이 total은 전체 수이고, limit는 1~100, offset은 0 이상으로 맞춰져야 합니다.
+        await Assert.That(defaults.GetProperty("items").GetArrayLength()).IsEqualTo(50);
+        await Assert.That(VideoIdsOf(middle)).IsEqualTo("v003,v004");
+        await Assert.That(middle.GetProperty("total").GetInt32()).IsEqualTo(120);
+        await Assert.That(beyond.GetProperty("items").GetArrayLength()).IsEqualTo(0);
+        await Assert.That(beyond.GetProperty("total").GetInt32()).IsEqualTo(120);
+        await Assert.That(tooMany.GetProperty("items").GetArrayLength()).IsEqualTo(100);
+        await Assert.That(VideoIdsOf(tooSmall)).IsEqualTo("v000");
+    }
+
+    /// <summary>
+    /// 채널과 추적 상태로 거르고, 없는 채널이면 빈 목록을 돌려주는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetVideos_ChannelAndStatus_FiltersItemsAndTotal()
+    {
+        // Arrange
+        // 채널과 상태가 다른 영상을 넣습니다.
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            dbContext.Videos.Add(NewVideo("a", 40, "c1"));
+            dbContext.Videos.Add(NewVideo("b", 30, "c1", TrackingStatus.Unavailable));
+            dbContext.Videos.Add(NewVideo("c", 20, "c2"));
+            dbContext.Videos.Add(NewVideo("d", 10, "c2", TrackingStatus.Untracked));
+            return Task.CompletedTask;
+        });
+        HttpClient client = factory.CreateClient();
+
+        // Act
+        // 조건 없음, 채널, 상태, 둘 다, 없는 채널을 각각 요청합니다.
+        JsonElement all = await GetJsonAsync(client, "/videos");
+        JsonElement channel = await GetJsonAsync(client, "/videos?channelId=c1&limit=1");
+        JsonElement status = await GetJsonAsync(client, "/videos?status=Available");
+        JsonElement both = await GetJsonAsync(client, "/videos?channelId=c2&status=Untracked");
+        JsonElement unknownChannel = await GetJsonAsync(client, "/videos?channelId=nope");
+
+        // Assert
+        // 조건에 맞는 영상만 남고, total은 거른 뒤의 수여야 합니다.
+        await Assert.That(VideoIdsOf(all)).IsEqualTo("a,b,c,d");
+        await Assert.That(VideoIdsOf(channel)).IsEqualTo("a");
+        await Assert.That(channel.GetProperty("total").GetInt32()).IsEqualTo(2);
+        await Assert.That(VideoIdsOf(status)).IsEqualTo("a,c");
+        await Assert.That(VideoIdsOf(both)).IsEqualTo("d");
+        await Assert.That(unknownChannel.GetProperty("total").GetInt32()).IsEqualTo(0);
+        await Assert.That(unknownChannel.GetProperty("items").GetArrayLength()).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// ids로 요청하면 중복 없이 요청한 순서대로 돌려주고, 기록이 없거나 형식이 틀린 ID를 missing에 담는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetVideos_Ids_ReturnsRequestedOrderAndMissing()
+    {
+        // Arrange
+        // 대소문자만 다른 ID까지 넣어 ID를 그대로 비교하는지도 봅니다.
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            dbContext.Videos.Add(NewVideo("aaaaaaaaaaa", 10));
+            dbContext.Videos.Add(NewVideo("AAAAAAAAAAA", 20));
+            dbContext.Videos.Add(NewVideo("bbbbbbbbbbb", 30, status: TrackingStatus.Untracked));
+            return Task.CompletedTask;
+        });
+        HttpClient client = factory.CreateClient();
+
+        // Act
+        // 순서를 섞어 중복, 기록 없는 ID, 틀린 형식을 함께 요청하고, 빈 ids도 요청합니다.
+        JsonElement json = await GetJsonAsync(
+            client, "/videos?ids=aaaaaaaaaaa,ccccccccccc,%20bbbbbbbbbbb,bad!,aaaaaaaaaaa,,AAAAAAAAAAA");
+        JsonElement empty = await GetJsonAsync(client, "/videos?ids=");
+
+        // Assert
+        // 요청 순서를 지키고 없는 ID를 알려야 하며, 빈 ids는 전체 목록이 아니라 빈 목록이어야 합니다.
+        await Assert.That(VideoIdsOf(json)).IsEqualTo("aaaaaaaaaaa,bbbbbbbbbbb,AAAAAAAAAAA");
+        await Assert.That(json.GetProperty("total").GetInt32()).IsEqualTo(3);
+        await Assert.That(string.Join(",", json.GetProperty("missing").EnumerateArray().Select(e => e.GetString())))
+            .IsEqualTo("ccccccccccc,bad!");
+        await Assert.That(empty.GetProperty("total").GetInt32()).IsEqualTo(0);
+        await Assert.That(empty.GetProperty("items").GetArrayLength()).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// ids는 중복을 뺀 수가 상한과 같으면 받고, 넘으면 400을 돌려주는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetVideos_IdsLimit_AcceptsMaxAndRejectsMore()
+    {
+        // Arrange
+        // 상한만큼의 ID와, 하나 더 많은 ID를 준비합니다.
+        await using var factory = new ApiFactory();
+        HttpClient client = factory.CreateClient();
+        List<string> ids = Enumerable.Range(0, 101).Select(i => $"video{i:000000}").ToList();
+        string atLimit = string.Join(",", ids.Take(100).Append(ids[0]));
+        string overLimit = string.Join(",", ids);
+
+        // Act
+        // 각각 요청합니다.
+        JsonElement accepted = await GetJsonAsync(client, $"/videos?ids={atLimit}");
+        JsonElement rejected = await GetJsonAsync(client, $"/videos?ids={overLimit}", HttpStatusCode.BadRequest);
+
+        // Assert
+        // 상한까지는 모두 답하고, 넘으면 ids 오류를 알려야 합니다.
+        await Assert.That(accepted.GetProperty("missing").GetArrayLength()).IsEqualTo(100);
+        await Assert.That(rejected.GetProperty("errors").TryGetProperty("ids", out _)).IsTrue();
+    }
+
+    /// <summary>
+    /// 모르는 정렬 기준·상태이거나 ids를 다른 파라미터와 함께 쓰면 400을 돌려주는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetVideos_InvalidParameters_Returns400WithParameterName()
+    {
+        // Arrange
+        // 빈 DB로 앱을 띄우고, 잘못된 요청과 오류가 가리켜야 할 파라미터를 짝짓습니다.
+        await using var factory = new ApiFactory();
+        HttpClient client = factory.CreateClient();
+        (string Query, string Parameter)[] cases =
+        [
+            ("sort=title", "sort"),
+            ("sort=--viewCount", "sort"),
+            ("sort=", "sort"),
+            ("status=Deleted", "status"),
+            ("status=0", "status"),
+            ("status=Available,Unavailable", "status"),
+            ("ids=a&channelId=c1", "ids"),
+            ("ids=a&status=Available", "ids"),
+            ("ids=a&sort=viewCount", "ids"),
+            ("ids=a&limit=1", "ids"),
+            ("ids=a&offset=0", "ids"),
+        ];
+
+        foreach ((string query, string parameter) in cases)
+        {
+            // Act
+            // 잘못된 요청을 보냅니다.
+            JsonElement json = await GetJsonAsync(client, $"/videos?{query}", HttpStatusCode.BadRequest);
+
+            // Assert
+            // 잘못된 파라미터를 가리켜야 합니다.
+            await Assert.That(json.GetProperty("errors").TryGetProperty(parameter, out _)).IsTrue();
+        }
     }
 
     /// <summary>

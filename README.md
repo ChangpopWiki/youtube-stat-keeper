@@ -131,6 +131,8 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 
 | 엔드포인트 | 설명 |
 |-----------|------|
+| `GET /videos?channelId=&status=&sort=&limit=&offset=` | 조건에 맞는 영상 목록 (요약 + 최신 통계) |
+| `GET /videos?ids=` | 콤마로 이은 ID(최대 100개)의 영상 목록 (요약 + 최신 통계) |
 | `GET /videos/{videoId}` | 영상 현재 상태 (정적 + 최신 통계) |
 | `GET /videos/{videoId}/history?from=&to=` | 통계 시계열 (성공한 run마다 한 항목, 수집 시각순) |
 | `GET /videos/{videoId}/metadata-history` | 정적 필드 변경 이력 |
@@ -143,6 +145,11 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 | `GET /changes?from=&to=` | run `from` 초과 `to` 이하에서 일어난 영상·채널의 메타데이터·추적 상태 변경을 대상별 시간순으로 (`to` 생략 시 마지막 run까지, 영상의 채널 제목은 비교하지 않음) |
 | `GET /health` | 마지막 성공 수집이 스케줄을 따라오고 있으면 200, 아니면 503 |
 
+- 영상 목록의 `sort`는 `viewCount`, `likeCount`, `commentCount`, `publishedAt` 중 하나이며, 앞에 `-`를 붙이면 내림차순 (기본 `-viewCount`). 값이 없는 영상은 항상 맨 뒤.
+- 영상 목록의 `limit`는 기본 50, 최대 100. `total`은 페이지로 나누기 전의 영상 수.
+- 영상 목록은 기본으로 모든 추적 상태를 담으므로, 순위처럼 지금 볼 수 있는 영상만 필요하면 `status=Available`로 거른다.
+- `ids`는 다른 파라미터와 함께 쓸 수 없다. 영상은 요청한 순서대로 돌려주고, 기록이 없거나 형식이 틀린 ID는 `missing`에 담는다.
+- 영상 목록의 `runId`, `collectedAt`은 마지막으로 성공한 run. `Available`이 아닌 영상의 통계는 마지막으로 조회된 때의 값이다.
 - 통계 시계열의 `from`, `to`는 `yyyy-MM-dd` 형식의 KST 날짜 (선택, 둘 다 포함). 그 run이 시작한 시각으로 거른다.
 - 시각(`publishedAt`, `startedAt`, `collectedAt` 등)은 UTC(ISO 8601, `Z`), 날짜(`recordedDate`, run이 시작한 날짜)는 KST 기준.
 - 추적 상태 `status`: `Available` | `Unavailable` | `Untracked`.

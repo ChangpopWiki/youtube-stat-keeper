@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using YoutubeStatKeeper.Service.Models;
 
 namespace YoutubeStatKeeper.Service.Endpoints;
@@ -71,6 +72,57 @@ public sealed record VideoResponse(
             metadata.ScheduledStartAt, metadata.ActualStartAt, metadata.ActualEndAt,
             video.ViewCount, video.LikeCount, video.CommentCount, video.Status);
     }
+}
+
+/// <summary>
+/// GET /videos의 응답 본문인 영상 목록입니다.
+/// </summary>
+/// <param name="RunId">마지막으로 성공한 run의 ID. 없으면 null.</param>
+/// <param name="CollectedAt">마지막으로 성공한 run의 시작 UTC 시각. 없으면 null.</param>
+/// <param name="Total">페이지로 나누기 전, 조건에 맞는 영상 수.</param>
+/// <param name="Items">영상 목록.</param>
+/// <param name="Missing">ids로 요청했지만 기록이 없는 영상 ID. ids 없이 요청했으면 빈 목록.</param>
+public sealed record VideoListResponse(
+    int? RunId,
+    DateTime? CollectedAt,
+    int Total,
+    IReadOnlyList<VideoSummaryResponse> Items,
+    IReadOnlyList<string> Missing);
+
+/// <summary>
+/// GET /videos의 항목인 영상 요약입니다. 설명과 태그 같은 나머지 메타데이터는 GET /videos/{videoId}에만 담습니다.
+/// </summary>
+/// <param name="VideoId">영상 ID.</param>
+/// <param name="Title">영상 제목.</param>
+/// <param name="ChannelId">영상을 올린 채널 ID.</param>
+/// <param name="ChannelTitle">영상을 올린 채널 제목.</param>
+/// <param name="PublishedAt">게시한 UTC 시각.</param>
+/// <param name="DurationSeconds">영상 길이(초).</param>
+/// <param name="PrivacyStatus">공개 상태.</param>
+/// <param name="ViewCount">조회수.</param>
+/// <param name="LikeCount">좋아요 수.</param>
+/// <param name="CommentCount">댓글 수.</param>
+/// <param name="Status">추적 상태.</param>
+public sealed record VideoSummaryResponse(
+    string VideoId,
+    string Title,
+    string ChannelId,
+    string ChannelTitle,
+    DateTime? PublishedAt,
+    int DurationSeconds,
+    string? PrivacyStatus,
+    long? ViewCount,
+    long? LikeCount,
+    long? CommentCount,
+    TrackingStatus Status)
+{
+    /// <summary>
+    /// 영상 엔티티를 요약으로 바꾸는 식을 가져옵니다. 쿼리에 넣어 요약에 쓰는 컬럼만 읽습니다.
+    /// </summary>
+    public static Expression<Func<Video, VideoSummaryResponse>> FromVideo { get; } = video => new(
+        video.VideoId, video.Metadata.Title, video.Metadata.ChannelId, video.Metadata.ChannelTitle,
+        video.Metadata.PublishedAt, video.Metadata.DurationSeconds, video.Metadata.PrivacyStatus,
+        video.ViewCount, video.LikeCount, video.CommentCount, video.Status);
 }
 
 /// <summary>
