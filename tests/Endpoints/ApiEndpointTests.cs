@@ -905,6 +905,171 @@ public class ApiEndpointTests
     }
 
     /// <summary>
+    /// 돌파 기록이 기준을 넘기 전후의 기록을 찾아, 최근에 넘은 순서로 계약대로 내보내는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetMilestones_Default_ReturnsCrossingsLatestFirst()
+    {
+        // Arrange
+        // 10일 간격으로 성공한 run 넷을 넣습니다.
+        const long Million = 1_000_000;
+        var firstRunAt = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            for (int i = 0; i < 4; i++)
+                dbContext.Runs.Add(NewRun(firstRunAt.AddDays(i * 10)));
+
+            // 영상마다 run 1부터 4까지의 조회수를 넣습니다. null이면 그 run에 기록이 없습니다.
+            void Add(
+                string videoId,
+                long?[] views,
+                DateTime? publishedAt = null,
+                TrackingStatus status = TrackingStatus.Available)
+            {
+                dbContext.Videos.Add(new Video
+                {
+                    VideoId = videoId,
+                    Metadata = MinimalMetadata with
+                    {
+                        PublishedAt = publishedAt ?? Published,
+                        DurationSeconds = 141,
+                        PrivacyStatus = "public",
+                    },
+                    ViewCount = views.Last(v => v is not null),
+                    Status = status,
+                    UpdatedAt = DateTime.UtcNow,
+                });
+                for (int i = 0; i < views.Length; i++)
+                {
+                    if (views[i] is not null)
+                        dbContext.VideoStatsHistories.Add(
+                            new VideoStatsHistory { VideoId = videoId, RunId = i + 1, ViewCount = views[i] });
+                }
+            }
+
+            // 기준을 넘은 영상과, 순서를 가르는 경계의 영상을 넣습니다.
+            Add("b", [1, 2, Million - 1, Million]);
+            Add("a", [1, 2, 3, Million + 5]);
+            Add("gap", [1, 2, null, Million]);
+            Add("again", [1, Million, Million - 1, Million + 1]);
+            Add("gone", [1, Million, null, null], status: TrackingStatus.Unavailable);
+            Add("fresh", [null, null, null, Million * 2], firstRunAt.AddDays(15));
+            Add("late", [null, null, null, Million * 3]);
+
+            // 기준에 못 미치거나 다시 내려간 영상을 넣습니다.
+            Add("below", [1, 2, 3, Million - 1]);
+            Add("dropped", [1, Million, Million, Million - 1]);
+            return Task.CompletedTask;
+        });
+
+        // Act
+        // 조건 없이 돌파 기록을 요청합니다.
+        JsonElement json = await GetJsonAsync(factory.CreateClient(), "/milestones");
+
+        // Assert
+        // 기준 미만이던 마지막 run이 늦은 순이고, 그런 기록이 없으면 게시 시각을 쓰며, 같으면 영상 ID순이어야 합니다.
+        await Assert.That(string.Join(" ", json.GetProperty("items").EnumerateArray().Select(e =>
+            {
+                JsonElement below = e.GetProperty("lastBelow");
+                string from = below.ValueKind == JsonValueKind.Null ? "-" : $"{below.GetProperty("runId").GetInt32()}";
+                return $"{e.GetProperty("videoId").GetString()}:{from}>{e.GetProperty("firstReached").GetProperty("runId").GetInt32()}";
+            })))
+            .IsEqualTo("a:3>4 b:3>4 fresh:->4 gap:2>4 again:1>2 gone:1>2 late:->4");
+        await Assert.That(json.GetProperty("views").GetInt64()).IsEqualTo(Million);
+        await Assert.That(json.GetProperty("total").GetInt32()).IsEqualTo(7);
+        await Assert.That(json.GetProperty("runId").GetInt32()).IsEqualTo(4);
+        await Assert.That(json.GetProperty("collectedAt").GetString()).IsEqualTo("2026-12-01T00:00:00Z");
+
+        // 항목은 계약 필드만 담고, 넘기 전후의 수집 시각과 조회수가 맞아야 합니다.
+        JsonElement item = json.GetProperty("items")[1];
+        await Assert.That(string.Join(",", item.EnumerateObject().Select(p => p.Name))).IsEqualTo(
+            "videoId,title,channelId,channelTitle,publishedAt,durationSeconds,privacyStatus,status,viewCount,lastBelow,firstReached");
+        await Assert.That(item.GetProperty("publishedAt").GetString()).IsEqualTo("2024-01-02T03:04:05Z");
+        await Assert.That(item.GetProperty("viewCount").GetInt64()).IsEqualTo(Million);
+        await Assert.That(item.GetProperty("lastBelow").GetRawText())
+            .IsEqualTo("""{"runId":3,"collectedAt":"2026-11-21T00:00:00Z","viewCount":999999}""");
+        await Assert.That(item.GetProperty("firstReached").GetRawText())
+            .IsEqualTo("""{"runId":4,"collectedAt":"2026-12-01T00:00:00Z","viewCount":1000000}""");
+        await Assert.That(json.GetProperty("items")[5].GetProperty("status").GetString()).IsEqualTo("Unavailable");
+    }
+
+    /// <summary>
+    /// views로 기준을 바꾸고, limit와 offset을 범위 안으로 맞춰 페이지로 나누는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetMilestones_ViewsAndPaging_FiltersAndClamps()
+    {
+        // Arrange
+        // 조회수가 1부터 120까지인 영상을 넣습니다. 모두 같은 run에서 0이었습니다.
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            dbContext.Runs.Add(NewRun(Published));
+            dbContext.Runs.Add(NewRun(Published.AddDays(1)));
+            for (int i = 1; i <= 120; i++)
+            {
+                dbContext.Videos.Add(NewVideo($"v{i:000}", i));
+                dbContext.VideoStatsHistories.Add(new VideoStatsHistory { VideoId = $"v{i:000}", RunId = 1, ViewCount = 0 });
+                dbContext.VideoStatsHistories.Add(new VideoStatsHistory { VideoId = $"v{i:000}", RunId = 2, ViewCount = i });
+            }
+
+            return Task.CompletedTask;
+        });
+        HttpClient client = factory.CreateClient();
+
+        // Act
+        // 기준과 페이지를 바꿔 요청합니다.
+        JsonElement few = await GetJsonAsync(client, "/milestones?views=119");
+        JsonElement defaults = await GetJsonAsync(client, "/milestones?views=1");
+        JsonElement tooMany = await GetJsonAsync(client, "/milestones?views=1&limit=1000&offset=-5");
+        JsonElement page = await GetJsonAsync(client, "/milestones?views=1&limit=2&offset=118");
+        JsonElement tooSmall = await GetJsonAsync(client, "/milestones?views=1&limit=0");
+        JsonElement pastEnd = await GetJsonAsync(client, "/milestones?views=1&offset=120");
+
+        // Assert
+        // 기준과 같은 조회수도 담고, limit는 1~100으로 맞추며, total은 페이지로 나누기 전의 수여야 합니다.
+        await Assert.That(VideoIdsOf(few)).IsEqualTo("v119,v120");
+        await Assert.That(few.GetProperty("total").GetInt32()).IsEqualTo(2);
+        await Assert.That(defaults.GetProperty("items").GetArrayLength()).IsEqualTo(50);
+        await Assert.That(defaults.GetProperty("total").GetInt32()).IsEqualTo(120);
+        await Assert.That(tooMany.GetProperty("items").GetArrayLength()).IsEqualTo(100);
+        await Assert.That(VideoIdsOf(page)).IsEqualTo("v119,v120");
+        await Assert.That(VideoIdsOf(tooSmall)).IsEqualTo("v001");
+        await Assert.That(pastEnd.GetProperty("items").GetArrayLength()).IsEqualTo(0);
+        await Assert.That(pastEnd.GetProperty("total").GetInt32()).IsEqualTo(120);
+    }
+
+    /// <summary>
+    /// 수집 전에는 빈 기록을, 기준이 잘못되면 400을 돌려주는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetMilestones_NoRunOrInvalidViews_ReturnsEmptyOr400()
+    {
+        // Arrange
+        // 빈 DB로 앱을 띄웁니다.
+        await using var factory = new ApiFactory();
+        HttpClient client = factory.CreateClient();
+
+        // Act
+        // 조건 없는 요청과, 0, 음수, 숫자가 아닌 기준을 요청합니다.
+        JsonElement empty = await GetJsonAsync(client, "/milestones");
+        using HttpResponseMessage zero = await client.GetAsync("/milestones?views=0");
+        using HttpResponseMessage negative = await client.GetAsync("/milestones?views=-1");
+        using HttpResponseMessage notNumber = await client.GetAsync("/milestones?views=abc");
+
+        // Assert
+        // 수집 전이면 run이 null이고 목록이 비며, 틀린 기준은 모두 400이어야 합니다.
+        await Assert.That(empty.GetProperty("runId").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(empty.GetProperty("collectedAt").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(empty.GetProperty("total").GetInt32()).IsEqualTo(0);
+        await Assert.That(empty.GetProperty("items").GetArrayLength()).IsEqualTo(0);
+        await Assert.That(zero.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That(negative.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        await Assert.That(notNumber.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>
     /// 두 run 사이의 변경 기록이 메타데이터와 상태 변경을 대상별 시간순으로 계약대로 내보내는지 확인합니다.
     /// </summary>
     [Test]

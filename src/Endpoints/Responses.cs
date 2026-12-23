@@ -476,3 +476,53 @@ public sealed record ViewGrowthItemResponse(
     long FromViewCount,
     long ToViewCount,
     long Growth);
+
+/// <summary>
+/// GET /milestones의 응답 본문인 조회수 돌파 기록입니다.
+/// </summary>
+/// <param name="Views">기준 조회수.</param>
+/// <param name="RunId">마지막으로 성공한 run의 ID. 없으면 null.</param>
+/// <param name="CollectedAt">마지막으로 성공한 run의 시작 UTC 시각. 없으면 null.</param>
+/// <param name="Total">페이지로 나누기 전, 조회수가 기준 이상인 영상 수.</param>
+/// <param name="Items">최근에 기준을 넘은 순서의 영상 목록.</param>
+public sealed record MilestoneListResponse(
+    long Views,
+    int? RunId,
+    DateTime? CollectedAt,
+    int Total,
+    IReadOnlyList<MilestoneResponse> Items);
+
+/// <summary>
+/// GET /milestones의 항목인 영상 하나의 조회수 돌파 기록입니다. 기준을 넘은 시각은 LastBelow와 FirstReached 사이입니다.
+/// </summary>
+/// <param name="VideoId">영상 ID.</param>
+/// <param name="Title">영상 제목.</param>
+/// <param name="ChannelId">영상을 올린 채널 ID.</param>
+/// <param name="ChannelTitle">영상을 올린 채널 제목.</param>
+/// <param name="PublishedAt">게시한 UTC 시각.</param>
+/// <param name="DurationSeconds">영상 길이(초).</param>
+/// <param name="PrivacyStatus">공개 상태.</param>
+/// <param name="Status">현재 추적 상태.</param>
+/// <param name="ViewCount">마지막으로 조회된 조회수.</param>
+/// <param name="LastBelow">기준을 넘기 전의 마지막 기록. 첫 기록부터 기준 이상이면 null.</param>
+/// <param name="FirstReached">기준 이상이 된 첫 기록.</param>
+public sealed record MilestoneResponse(
+    string VideoId,
+    string Title,
+    string ChannelId,
+    string ChannelTitle,
+    DateTime? PublishedAt,
+    int DurationSeconds,
+    string? PrivacyStatus,
+    TrackingStatus Status,
+    long ViewCount,
+    ViewPointResponse? LastBelow,
+    ViewPointResponse FirstReached);
+
+/// <summary>
+/// run 하나가 기록한 영상의 조회수입니다.
+/// </summary>
+/// <param name="RunId">run의 ID.</param>
+/// <param name="CollectedAt">run의 시작 UTC 시각.</param>
+/// <param name="ViewCount">조회수.</param>
+public sealed record ViewPointResponse(int RunId, DateTime CollectedAt, long ViewCount);

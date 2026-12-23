@@ -52,6 +52,7 @@ app.MapChannelEndpoints();
 app.MapRunEndpoints();
 app.MapChangeEndpoints();
 app.MapViewGrowthEndpoints();
+app.MapMilestoneEndpoints();
 
 // 웹 호스트를 실행합니다.
 app.Run();
