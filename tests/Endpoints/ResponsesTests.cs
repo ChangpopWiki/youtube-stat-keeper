@@ -25,7 +25,7 @@ public class ResponsesTests
 
         // Act
         // 응답으로 바꿉니다.
-        VideoResponse response = VideoResponse.From(video);
+        VideoResponse response = VideoResponse.From(video, statusSince: null);
 
         // Assert
         // 목록이 나뉘고 나머지 값이 그대로여야 합니다.
@@ -48,7 +48,7 @@ public class ResponsesTests
 
         // Act
         // 응답으로 바꿉니다.
-        VideoResponse response = VideoResponse.From(video);
+        VideoResponse response = VideoResponse.From(video, statusSince: null);
 
         // Assert
         // 태그는 빈 목록, 국가 코드는 null이어야 합니다.

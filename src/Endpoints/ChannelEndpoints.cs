@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using YoutubeStatKeeper.Service.Data;
 using YoutubeStatKeeper.Service.Models;
+using YoutubeStatKeeper.Service.Pipeline;
 
 namespace YoutubeStatKeeper.Service.Endpoints;
 
@@ -20,10 +21,57 @@ public static class ChannelEndpoints
         RouteGroupBuilder group = app.MapGroup("/channels");
 
         // 조회 엔드포인트를 연결합니다.
+        group.MapGet("/", GetChannelsAsync);
         group.MapGet("/{channelId}", GetChannelAsync);
         group.MapGet("/{channelId}/history", GetChannelHistoryAsync);
         group.MapGet("/{channelId}/metadata-history", GetChannelMetadataHistoryAsync);
         group.MapGet("/{channelId}/status-history", GetChannelStatusHistoryAsync);
+    }
+
+    /// <summary>
+    /// GET /channels 요청을 처리하며, 조건에 맞는 채널의 요약을 돌려줍니다.
+    /// </summary>
+    /// <param name="status">이 추적 상태인 채널만 남깁니다. 없으면 모든 상태.</param>
+    /// <param name="sort">정렬 기준. 앞에 -가 붙으면 내림차순이고, 없으면 <see cref="ChannelSort.Default"/>입니다.</param>
+    /// <param name="limit">돌려줄 채널 수. 1에서 <see cref="ListRequest.MaxLimit"/> 사이로 맞춥니다.</param>
+    /// <param name="offset">건너뛸 채널 수. 음수면 0으로 맞춥니다.</param>
+    /// <param name="dbContext">DB 컨텍스트.</param>
+    /// <param name="runStore">마지막 성공 run을 읽을 run 저장소.</param>
+    /// <param name="cancellationToken">요청 취소 토큰.</param>
+    /// <returns>채널 목록. 조건이 잘못되었으면 400.</returns>
+    private static async Task<Results<Ok<ChannelListResponse>, ValidationProblem>> GetChannelsAsync(
+        string? status,
+        string? sort,
+        int? limit,
+        int? offset,
+        AppDbContext dbContext,
+        RunStore runStore,
+        CancellationToken cancellationToken)
+    {
+        // 추적 상태로 거릅니다.
+        IQueryable<Channel> channels = dbContext.Channels.AsNoTracking();
+        if (status is not null)
+        {
+            if (ListRequest.ParseStatus(status) is not { } trackingStatus)
+                return ListRequest.Invalid("status", ListRequest.StatusMessage);
+            channels = channels.Where(c => c.Status == trackingStatus);
+        }
+
+        // 정렬합니다.
+        IQueryable<ChannelRow>? sorted = channels.WithTrackedVideoCount(dbContext).SortedBy(sort ?? ChannelSort.Default);
+        if (sorted is null)
+            return ListRequest.Invalid(
+                "sort",
+                "sort는 viewCount, subscriberCount, videoCount, trackedVideoCount 중 하나여야 하며, 앞에 -를 붙이면 내림차순입니다.");
+
+        // 전체 수를 세고, 범위 안으로 맞춘 페이지 하나를 읽습니다.
+        int total = await channels.CountAsync(cancellationToken);
+        List<ChannelSummaryResponse> items = await sorted
+            .Page(limit, offset)
+            .Select(ChannelSummaryResponse.FromRow)
+            .ToListAsync(cancellationToken);
+        Run? lastSucceeded = await runStore.FindLastSucceededAsync(cancellationToken);
+        return TypedResults.Ok(new ChannelListResponse(lastSucceeded?.Id, lastSucceeded?.StartedAt, total, items));
     }
 
     /// <summary>

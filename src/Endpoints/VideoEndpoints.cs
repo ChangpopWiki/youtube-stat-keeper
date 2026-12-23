@@ -12,16 +12,6 @@ namespace YoutubeStatKeeper.Service.Endpoints;
 public static class VideoEndpoints
 {
     /// <summary>
-    /// 영상 목록 요청에 limit가 없을 때 돌려줄 영상 수입니다.
-    /// </summary>
-    internal const int DefaultVideoLimit = 50;
-
-    /// <summary>
-    /// 영상 목록 요청 하나로 돌려줄 수 있는 영상 수입니다. limit와 ids에 똑같이 적용합니다.
-    /// </summary>
-    internal const int MaxVideoLimit = 100;
-
-    /// <summary>
     /// 영상 조회 엔드포인트를 연결합니다.
     /// </summary>
     /// <param name="app">웹 앱.</param>
@@ -56,32 +46,30 @@ public static class VideoEndpoints
         IQueryable<Video> videos = dbContext.Videos.AsNoTracking();
         Run? lastSucceeded = await runStore.FindLastSucceededAsync(cancellationToken);
         if (query.Ids is not null)
-            return await FindVideosAsync(query, videos, lastSucceeded, cancellationToken);
+            return await FindVideosAsync(query, videos.WithStatusSince(dbContext), lastSucceeded, cancellationToken);
 
         // 채널과 추적 상태로 거릅니다.
         if (query.ChannelId is not null)
             videos = videos.Where(v => v.Metadata.ChannelId == query.ChannelId);
         if (query.Status is not null)
         {
-            // 숫자나 콤마로 이은 이름까지 받아들이는 Enum.TryParse 대신, 응답에 나오는 이름과 같은 값만 받습니다.
-            if (Enum.GetNames<TrackingStatus>().Contains(query.Status) is false)
-                return Invalid("status", $"status는 {string.Join(", ", Enum.GetNames<TrackingStatus>())} 중 하나여야 합니다.");
-
-            var status = Enum.Parse<TrackingStatus>(query.Status);
+            if (ListRequest.ParseStatus(query.Status) is not { } status)
+                return ListRequest.Invalid("status", ListRequest.StatusMessage);
             videos = videos.Where(v => v.Status == status);
         }
 
         // 정렬합니다.
-        IQueryable<Video>? sorted = videos.SortedBy(query.Sort ?? VideoSort.Default);
+        IQueryable<VideoRow>? sorted = videos.WithStatusSince(dbContext).SortedBy(query.Sort ?? VideoSort.Default);
         if (sorted is null)
-            return Invalid("sort", "sort는 viewCount, likeCount, commentCount, publishedAt 중 하나여야 하며, 앞에 -를 붙이면 내림차순입니다.");
+            return ListRequest.Invalid(
+                "sort",
+                "sort는 viewCount, likeCount, commentCount, publishedAt, statusSince 중 하나여야 하며, 앞에 -를 붙이면 내림차순입니다.");
 
         // 전체 수를 세고, 범위 안으로 맞춘 페이지 하나를 읽습니다.
         int total = await videos.CountAsync(cancellationToken);
         List<VideoSummaryResponse> items = await sorted
-            .Skip(Math.Max(query.Offset ?? 0, 0))
-            .Take(Math.Clamp(query.Limit ?? DefaultVideoLimit, 1, MaxVideoLimit))
-            .Select(VideoSummaryResponse.FromVideo)
+            .Page(query.Limit, query.Offset)
+            .Select(VideoSummaryResponse.FromRow)
             .ToListAsync(cancellationToken);
         return TypedResults.Ok(new VideoListResponse(lastSucceeded?.Id, lastSucceeded?.StartedAt, total, items, []));
     }
@@ -95,39 +83,30 @@ public static class VideoEndpoints
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>영상 목록. 조건이 잘못되었으면 400.</returns>
     private static async Task<Results<Ok<VideoListResponse>, ValidationProblem>> FindVideosAsync(
-        VideoListQuery query, IQueryable<Video> videos, Run? lastSucceeded, CancellationToken cancellationToken)
+        VideoListQuery query, IQueryable<VideoRow> videos, Run? lastSucceeded, CancellationToken cancellationToken)
     {
         // ids는 대상과 순서를 모두 정하므로 다른 조건과 함께 받지 않습니다.
         if (query is not { ChannelId: null, Status: null, Sort: null, Limit: null, Offset: null })
-            return Invalid("ids", "ids는 다른 파라미터와 함께 쓸 수 없습니다.");
+            return ListRequest.Invalid("ids", "ids는 다른 파라미터와 함께 쓸 수 없습니다.");
 
         // 중복을 뺀 ID를 요청한 순서대로 모읍니다. 상한을 넘으면 일부만 돌려주지 않고 멈춥니다.
         List<string> ids = (query.Ids ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        if (ids.Count > MaxVideoLimit)
-            return Invalid("ids", $"ids는 한 번에 {MaxVideoLimit}개까지 요청할 수 있습니다.");
+        if (ids.Count > ListRequest.MaxLimit)
+            return ListRequest.Invalid("ids", $"ids는 한 번에 {ListRequest.MaxLimit}개까지 요청할 수 있습니다.");
 
         // 영상을 읽어 요청한 순서로 놓고, 기록이 없거나 형식이 틀린 ID는 따로 담습니다.
         Dictionary<string, VideoSummaryResponse> found = await videos
-            .Where(v => ids.Contains(v.VideoId))
-            .Select(VideoSummaryResponse.FromVideo)
+            .Where(x => ids.Contains(x.Video.VideoId))
+            .Select(VideoSummaryResponse.FromRow)
             .ToDictionaryAsync(v => v.VideoId, cancellationToken);
         List<VideoSummaryResponse> items = ids.Where(found.ContainsKey).Select(id => found[id]).ToList();
         List<string> missing = ids.Where(id => found.ContainsKey(id) is false).ToList();
         return TypedResults.Ok(
             new VideoListResponse(lastSucceeded?.Id, lastSucceeded?.StartedAt, items.Count, items, missing));
     }
-
-    /// <summary>
-    /// 파라미터 하나가 잘못되었다는 400 응답을 만듭니다.
-    /// </summary>
-    /// <param name="parameter">잘못된 파라미터 이름.</param>
-    /// <param name="message">잘못된 이유.</param>
-    /// <returns>400 응답.</returns>
-    private static ValidationProblem Invalid(string parameter, string message) =>
-        TypedResults.ValidationProblem(new Dictionary<string, string[]> { [parameter] = [message] });
 
     /// <summary>
     /// GET /videos/{videoId} 요청을 처리하며, 영상의 최신 정보를 돌려줍니다.
@@ -139,10 +118,12 @@ public static class VideoEndpoints
     private static async Task<Results<Ok<VideoResponse>, NotFound>> GetVideoAsync(
         string videoId, AppDbContext dbContext, CancellationToken cancellationToken)
     {
-        Video? video = await dbContext.Videos
+        VideoRow? row = await dbContext.Videos
             .AsNoTracking()
-            .FirstOrDefaultAsync(v => v.VideoId == videoId, cancellationToken);
-        return video is null ? TypedResults.NotFound() : TypedResults.Ok(VideoResponse.From(video));
+            .Where(v => v.VideoId == videoId)
+            .WithStatusSince(dbContext)
+            .FirstOrDefaultAsync(cancellationToken);
+        return row is null ? TypedResults.NotFound() : TypedResults.Ok(VideoResponse.From(row.Video, row.StatusSince));
     }
 
     /// <summary>
@@ -229,7 +210,7 @@ public static class VideoEndpoints
 /// <param name="ChannelId">이 채널이 올린 영상만 남깁니다. 없으면 모든 채널.</param>
 /// <param name="Status">이 추적 상태인 영상만 남깁니다. 없으면 모든 상태.</param>
 /// <param name="Sort">정렬 기준. 앞에 -가 붙으면 내림차순이고, 없으면 <see cref="VideoSort.Default"/>입니다.</param>
-/// <param name="Limit">돌려줄 영상 수. 1에서 <see cref="VideoEndpoints.MaxVideoLimit"/> 사이로 맞춥니다.</param>
+/// <param name="Limit">돌려줄 영상 수. 1에서 <see cref="ListRequest.MaxLimit"/> 사이로 맞춥니다.</param>
 /// <param name="Offset">건너뛸 영상 수. 음수면 0으로 맞춥니다.</param>
 public sealed record VideoListQuery(
     string? Ids,

@@ -65,6 +65,31 @@ public class ApiEndpointTests
         };
 
     /// <summary>
+    /// 목록 조회에 쓸 채널을 만듭니다.
+    /// </summary>
+    /// <param name="channelId">채널 ID.</param>
+    /// <param name="viewCount">채널 전체 조회수.</param>
+    /// <param name="subscriberCount">구독자 수.</param>
+    /// <param name="videoCount">채널에 올라온 영상 수.</param>
+    /// <param name="status">추적 상태.</param>
+    /// <returns>채널.</returns>
+    private static Channel NewChannel(
+        string channelId,
+        long? viewCount = null,
+        long? subscriberCount = null,
+        long? videoCount = null,
+        TrackingStatus status = TrackingStatus.Available) => new()
+        {
+            ChannelId = channelId,
+            Metadata = new ChannelMetadata("Ch", null, null, null),
+            ViewCount = viewCount,
+            SubscriberCount = subscriberCount,
+            VideoCount = videoCount,
+            Status = status,
+            UpdatedAt = DateTime.UtcNow,
+        };
+
+    /// <summary>
     /// 영상 목록 응답에서 영상 ID를 순서대로 콤마로 이어 돌려줍니다.
     /// </summary>
     /// <param name="list">영상 목록 응답.</param>
@@ -194,7 +219,7 @@ public class ApiEndpointTests
         await Assert.That(json.GetProperty("missing").GetArrayLength()).IsEqualTo(0);
         JsonElement item = json.GetProperty("items")[0];
         await Assert.That(string.Join(",", item.EnumerateObject().Select(p => p.Name))).IsEqualTo(
-            "videoId,title,channelId,channelTitle,publishedAt,durationSeconds,privacyStatus,viewCount,likeCount,commentCount,status");
+            "videoId,title,channelId,channelTitle,publishedAt,durationSeconds,privacyStatus,viewCount,likeCount,commentCount,status,statusSince");
         await Assert.That(item.GetProperty("publishedAt").GetString()).IsEqualTo("2024-01-02T03:04:05Z");
         await Assert.That(item.GetProperty("durationSeconds").GetInt32()).IsEqualTo(141);
         await Assert.That(item.GetProperty("privacyStatus").GetString()).IsEqualTo("unlisted");
@@ -280,6 +305,63 @@ public class ApiEndpointTests
         await Assert.That(orders["?sort=commentCount"]).IsEqualTo("a,b,d,c,n");
         await Assert.That(orders["?sort=-publishedAt"]).IsEqualTo("d,a,b,c,n");
         await Assert.That(orders["?sort=publishedAt"]).IsEqualTo("c,a,b,d,n");
+    }
+
+    /// <summary>
+    /// statusSince가 지금 추적 상태를 처음 기록한 run의 시각이고, 그 시각으로 정렬되는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetVideos_StatusSince_UsesLatestStatusChange()
+    {
+        // Arrange
+        // 하루 간격의 run 넷과, 상태가 바뀐 적 없는 영상, 한 번 바뀐 영상, 같은 날 돌아온 영상, 이력이 없는 영상을 넣습니다.
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            for (int i = 0; i < 4; i++)
+                dbContext.Runs.Add(NewRun(Published.AddDays(i)));
+
+            void Add(string videoId, params (int RunId, int Day, TrackingStatus Status)[] changes)
+            {
+                dbContext.Videos.Add(NewVideo(
+                    videoId, status: changes.Length == 0 ? TrackingStatus.Available : changes[^1].Status));
+                foreach ((int runId, int day, TrackingStatus status) in changes)
+                    dbContext.VideoStatusHistories.Add(new VideoStatusHistory
+                    {
+                        VideoId = videoId,
+                        Status = status,
+                        RecordedDate = new DateOnly(2024, 1, day),
+                        RunId = runId,
+                    });
+            }
+
+            Add("steady", (1, 2, TrackingStatus.Available));
+            Add("gone", (1, 2, TrackingStatus.Available), (2, 3, TrackingStatus.Unavailable));
+            Add("later", (1, 2, TrackingStatus.Available), (4, 5, TrackingStatus.Unavailable));
+            Add("back", (1, 2, TrackingStatus.Available), (2, 3, TrackingStatus.Unavailable), (3, 3, TrackingStatus.Available));
+            Add("none");
+            return Task.CompletedTask;
+        });
+        HttpClient client = factory.CreateClient();
+
+        // Act
+        // 방향을 바꿔 정렬하고, 지금 조회되지 않는 영상만 거르고, ids와 영상 하나로도 요청합니다.
+        JsonElement latest = await GetJsonAsync(client, "/videos?sort=-statusSince");
+        JsonElement earliest = await GetJsonAsync(client, "/videos?sort=statusSince");
+        JsonElement unavailable = await GetJsonAsync(client, "/videos?status=Unavailable&sort=-statusSince");
+        JsonElement byId = await GetJsonAsync(client, "/videos?ids=back");
+        JsonElement single = await GetJsonAsync(client, "/videos/gone");
+        JsonElement noHistory = await GetJsonAsync(client, "/videos/none");
+
+        // Assert
+        // 마지막으로 상태가 바뀐 run의 시각이어야 하고, 이력이 없으면 null이며 정렬에서 맨 뒤여야 합니다.
+        await Assert.That(VideoIdsOf(latest)).IsEqualTo("later,back,gone,steady,none");
+        await Assert.That(VideoIdsOf(earliest)).IsEqualTo("steady,gone,back,later,none");
+        await Assert.That(VideoIdsOf(unavailable)).IsEqualTo("later,gone");
+        await Assert.That(latest.GetProperty("items")[0].GetProperty("statusSince").GetString()).IsEqualTo("2024-01-05T03:04:05Z");
+        await Assert.That(byId.GetProperty("items")[0].GetProperty("statusSince").GetString()).IsEqualTo("2024-01-04T03:04:05Z");
+        await Assert.That(single.GetProperty("statusSince").GetString()).IsEqualTo("2024-01-03T03:04:05Z");
+        await Assert.That(noHistory.GetProperty("statusSince").ValueKind).IsEqualTo(JsonValueKind.Null);
     }
 
     /// <summary>
@@ -433,6 +515,7 @@ public class ApiEndpointTests
             ("status=Deleted", "status"),
             ("status=0", "status"),
             ("status=Available,Unavailable", "status"),
+            ("sort=-status", "sort"),
             ("ids=a&channelId=c1", "ids"),
             ("ids=a&status=Available", "ids"),
             ("ids=a&sort=viewCount", "ids"),
@@ -533,6 +616,147 @@ public class ApiEndpointTests
         await Assert.That(item.GetProperty("runId").GetInt32()).IsEqualTo(1);
         await Assert.That(item.TryGetProperty("id", out _)).IsFalse();
         await Assert.That(item.TryGetProperty("video", out _)).IsFalse();
+    }
+
+    /// <summary>
+    /// 채널 목록이 마지막 성공 run과 요약 필드를 내보내고, 소스에 있는 영상만 세는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetChannels_NoParameters_ReturnsSummaryAndTrackedVideoCount()
+    {
+        // Arrange
+        // 상태가 서로 다른 영상 셋을 올린 채널과, 영상이 없는 채널을 넣습니다.
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            dbContext.Runs.Add(NewRun(Published));
+            dbContext.Runs.Add(NewRun(Published.AddDays(1), RunStatus.Failed));
+            dbContext.Channels.Add(new Channel
+            {
+                ChannelId = "c1",
+                Metadata = new ChannelMetadata("Ch", "Desc", "@ch", Published),
+                SubscriberCount = 5,
+                HiddenSubscriberCount = false,
+                ViewCount = 100,
+                VideoCount = 9,
+                UpdatedAt = DateTime.UtcNow,
+            });
+            dbContext.Channels.Add(NewChannel("c2", viewCount: 50));
+            dbContext.Videos.Add(NewVideo("v1", viewCount: 1000));
+            dbContext.Videos.Add(NewVideo("v2", status: TrackingStatus.Unavailable));
+            dbContext.Videos.Add(NewVideo("v3", status: TrackingStatus.Untracked));
+            return Task.CompletedTask;
+        });
+
+        // Act
+        // 조건 없이 목록을 요청합니다.
+        JsonElement json = await GetJsonAsync(factory.CreateClient(), "/channels");
+
+        // Assert
+        // 마지막 성공 run과 요약 필드만 있고, 조회수는 영상의 합이 아니라 채널 전체의 값이어야 합니다.
+        await Assert.That(json.GetProperty("runId").GetInt32()).IsEqualTo(1);
+        await Assert.That(json.GetProperty("collectedAt").GetString()).IsEqualTo("2024-01-02T03:04:05Z");
+        await Assert.That(json.GetProperty("total").GetInt32()).IsEqualTo(2);
+        await Assert.That(json.GetProperty("items")[0].GetRawText()).IsEqualTo(
+            """{"channelId":"c1","title":"Ch","customUrl":"@ch","publishedAt":"2024-01-02T03:04:05Z","subscriberCount":5,"hiddenSubscriberCount":false,"viewCount":100,"videoCount":9,"trackedVideoCount":2,"status":"Available"}""");
+        await Assert.That(json.GetProperty("items")[1].GetProperty("trackedVideoCount").GetInt32()).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// 채널을 정렬 기준과 방향, 추적 상태, 페이지에 맞게 돌려주는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetChannels_SortStatusAndPaging_OrdersFiltersAndSlices()
+    {
+        // Arrange
+        // 기준마다 순서가 다르고, 같은 값(b, a)과 빈 값(n)이 섞인 채널을 넣습니다.
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            dbContext.Channels.Add(NewChannel("n", status: TrackingStatus.Untracked));
+            dbContext.Channels.Add(NewChannel("b", 20, 5, 1));
+            dbContext.Channels.Add(NewChannel("a", 20, 5, 1));
+            dbContext.Channels.Add(NewChannel("c", 30, 1, 9));
+            dbContext.Channels.Add(NewChannel("d", 10, 9, 5, TrackingStatus.Unavailable));
+            foreach (string videoId in new[] { "d1", "d2", "d3", "c1", "c2", "a1", "b1" })
+                dbContext.Videos.Add(NewVideo(videoId, channelId: videoId[..1]));
+            return Task.CompletedTask;
+        });
+        HttpClient client = factory.CreateClient();
+
+        // 요청과, 나와야 할 채널 순서를 짝짓습니다.
+        (string Query, string Order)[] cases =
+        [
+            ("", "c,a,b,d,n"),
+            ("?sort=-viewCount", "c,a,b,d,n"),
+            ("?sort=viewCount", "d,a,b,c,n"),
+            ("?sort=-subscriberCount", "d,a,b,c,n"),
+            ("?sort=subscriberCount", "c,a,b,d,n"),
+            ("?sort=-videoCount", "c,d,a,b,n"),
+            ("?sort=videoCount", "a,b,d,c,n"),
+            ("?sort=-trackedVideoCount", "d,c,a,b,n"),
+            ("?sort=trackedVideoCount", "n,a,b,c,d"),
+            ("?status=Available", "c,a,b"),
+            ("?status=Unavailable", "d"),
+            ("?limit=2&offset=1", "a,b"),
+            ("?limit=0", "c"),
+            ("?limit=1000&offset=-1", "c,a,b,d,n"),
+            ("?offset=5", ""),
+        ];
+
+        foreach ((string query, string order) in cases)
+        {
+            // Act
+            // 목록을 요청합니다.
+            JsonElement json = await GetJsonAsync(client, $"/channels{query}");
+
+            // Assert
+            // 순서가 맞고, total은 상태로만 거른 수여야 합니다.
+            await Assert.That(string.Join(",", json.GetProperty("items").EnumerateArray()
+                .Select(e => e.GetProperty("channelId").GetString()))).IsEqualTo(order);
+            await Assert.That(json.GetProperty("total").GetInt32())
+                .IsEqualTo(query.StartsWith("?status", StringComparison.Ordinal) ? order.Split(',').Length : 5);
+        }
+    }
+
+    /// <summary>
+    /// 수집 전에는 빈 채널 목록을, 모르는 정렬 기준·상태면 400을 돌려주는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetChannels_EmptyOrInvalidParameters_ReturnsEmptyOr400()
+    {
+        // Arrange
+        // 빈 DB로 앱을 띄우고, 잘못된 요청과 오류가 가리켜야 할 파라미터를 짝짓습니다.
+        await using var factory = new ApiFactory();
+        HttpClient client = factory.CreateClient();
+        (string Query, string Parameter)[] cases =
+        [
+            ("sort=likeCount", "sort"),
+            ("sort=", "sort"),
+            ("status=available", "status"),
+            ("status=0", "status"),
+        ];
+
+        // Act
+        // 조건 없이 목록을 요청합니다.
+        JsonElement empty = await GetJsonAsync(client, "/channels");
+
+        // Assert
+        // run 정보는 null, 목록은 비어 있어야 합니다.
+        await Assert.That(empty.GetProperty("runId").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(empty.GetProperty("total").GetInt32()).IsEqualTo(0);
+        await Assert.That(empty.GetProperty("items").GetArrayLength()).IsEqualTo(0);
+
+        foreach ((string query, string parameter) in cases)
+        {
+            // Act
+            // 잘못된 요청을 보냅니다.
+            JsonElement json = await GetJsonAsync(client, $"/channels?{query}", HttpStatusCode.BadRequest);
+
+            // Assert
+            // 잘못된 파라미터를 가리켜야 합니다.
+            await Assert.That(json.GetProperty("errors").TryGetProperty(parameter, out _)).IsTrue();
+        }
     }
 
     /// <summary>

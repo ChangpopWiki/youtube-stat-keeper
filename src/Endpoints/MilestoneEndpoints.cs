@@ -17,16 +17,6 @@ public static class MilestoneEndpoints
     internal const long DefaultViews = 1_000_000;
 
     /// <summary>
-    /// 요청에 limit가 없을 때 돌려줄 영상 수입니다.
-    /// </summary>
-    internal const int DefaultLimit = 50;
-
-    /// <summary>
-    /// limit의 상한입니다.
-    /// </summary>
-    internal const int MaxLimit = 100;
-
-    /// <summary>
     /// 조회수 돌파 기록 엔드포인트를 연결합니다.
     /// </summary>
     /// <param name="app">웹 앱.</param>
@@ -36,7 +26,7 @@ public static class MilestoneEndpoints
     /// GET /milestones 요청을 처리하며, 조회수가 기준 이상인 영상을 최근에 넘은 순서로 돌려줍니다.
     /// </summary>
     /// <param name="views">기준 조회수. 1 이상이어야 하고, 없으면 <see cref="DefaultViews"/>입니다.</param>
-    /// <param name="limit">돌려줄 영상 수. 1에서 <see cref="MaxLimit"/> 사이로 맞춥니다.</param>
+    /// <param name="limit">돌려줄 영상 수. 1에서 <see cref="ListRequest.MaxLimit"/> 사이로 맞춥니다.</param>
     /// <param name="offset">건너뛸 영상 수. 음수면 0으로 맞춥니다.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="runStore">마지막 성공 run을 읽을 run 저장소.</param>
@@ -53,12 +43,7 @@ public static class MilestoneEndpoints
         // 기준을 정합니다. 범위 안으로 맞추면 요청과 다른 기준의 기록이 나가므로 거절합니다.
         long threshold = views ?? DefaultViews;
         if (threshold < 1)
-        {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["views"] = ["views는 1 이상이어야 합니다."],
-            });
-        }
+            return ListRequest.Invalid("views", "views는 1 이상이어야 합니다.");
 
         // 조회수가 기준 이상인 영상마다 기준 이상으로 기록한 첫 run과, 그 직전에 기록한 run을 찾습니다.
         IQueryable<VideoStatsHistory> stats = dbContext.VideoStatsHistories.AsNoTracking();
@@ -93,8 +78,7 @@ public static class MilestoneEndpoints
                 (x, r) => new { x.Video, x.FirstReached, x.LastBelow, After = (DateTime?)r!.StartedAt ?? x.Video.Metadata.PublishedAt })
             .OrderByDescending(x => x.After)
             .ThenBy(x => x.Video.VideoId)
-            .Skip(Math.Max(offset ?? 0, 0))
-            .Take(Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit))
+            .Page(limit, offset)
             .Select(x => new
             {
                 x.Video.VideoId,

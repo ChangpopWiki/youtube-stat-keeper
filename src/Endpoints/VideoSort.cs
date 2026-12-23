@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using YoutubeStatKeeper.Service.Models;
 
 namespace YoutubeStatKeeper.Service.Endpoints;
 
@@ -19,40 +18,21 @@ internal static class VideoSort
     /// <param name="videos">정렬할 영상.</param>
     /// <param name="sort">정렬 기준. 앞에 -가 붙으면 내림차순입니다.</param>
     /// <returns>정렬한 영상. 모르는 정렬 기준이면 null.</returns>
-    public static IQueryable<Video>? SortedBy(this IQueryable<Video> videos, string sort)
+    public static IQueryable<VideoRow>? SortedBy(this IQueryable<VideoRow> videos, string sort)
     {
         // 방향과 기준을 나눕니다.
-        bool isDescending = sort.StartsWith('-');
-        string key = isDescending ? sort[1..] : sort;
+        (string key, bool isDescending) = ListSort.Parse(sort);
+        Expression<Func<VideoRow, string>> id = x => x.Video.VideoId;
 
         return key switch
         {
-            "viewCount" => videos.Sort(v => v.ViewCount == null, v => v.ViewCount, isDescending),
-            "likeCount" => videos.Sort(v => v.LikeCount == null, v => v.LikeCount, isDescending),
-            "commentCount" => videos.Sort(v => v.CommentCount == null, v => v.CommentCount, isDescending),
-            "publishedAt" => videos.Sort(v => v.Metadata.PublishedAt == null, v => v.Metadata.PublishedAt, isDescending),
+            "viewCount" => videos.Sort(x => x.Video.ViewCount == null, x => x.Video.ViewCount, id, isDescending),
+            "likeCount" => videos.Sort(x => x.Video.LikeCount == null, x => x.Video.LikeCount, id, isDescending),
+            "commentCount" => videos.Sort(x => x.Video.CommentCount == null, x => x.Video.CommentCount, id, isDescending),
+            "publishedAt" => videos.Sort(
+                x => x.Video.Metadata.PublishedAt == null, x => x.Video.Metadata.PublishedAt, id, isDescending),
+            "statusSince" => videos.Sort(x => x.StatusSince == null, x => x.StatusSince, id, isDescending),
             _ => null,
         };
-    }
-
-    /// <summary>
-    /// 값이 있는 영상을 먼저 정렬하고, 값이 같으면 영상 ID순으로 놓습니다.
-    /// 같은 값끼리의 순서가 요청마다 달라지면 페이지 사이에 영상이 겹치거나 빠지기 때문입니다.
-    /// </summary>
-    /// <typeparam name="TKey">정렬할 값의 타입.</typeparam>
-    /// <param name="videos">정렬할 영상.</param>
-    /// <param name="isMissing">정렬할 값이 없는지 확인하는 식.</param>
-    /// <param name="key">정렬할 값을 고르는 식.</param>
-    /// <param name="isDescending">True면 내림차순, false면 오름차순으로 정렬합니다.</param>
-    /// <returns>정렬한 영상.</returns>
-    private static IQueryable<Video> Sort<TKey>(
-        this IQueryable<Video> videos,
-        Expression<Func<Video, bool>> isMissing,
-        Expression<Func<Video, TKey>> key,
-        bool isDescending)
-    {
-        IOrderedQueryable<Video> presentFirst = videos.OrderBy(isMissing);
-        IOrderedQueryable<Video> sorted = isDescending ? presentFirst.ThenByDescending(key) : presentFirst.ThenBy(key);
-        return sorted.ThenBy(v => v.VideoId);
     }
 }

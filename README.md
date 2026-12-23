@@ -137,6 +137,7 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 | `GET /videos/{videoId}/history?from=&to=` | 통계 시계열 (성공한 run마다 한 항목, 수집 시각순) |
 | `GET /videos/{videoId}/metadata-history` | 정적 필드 변경 이력 |
 | `GET /videos/{videoId}/status-history` | 추적 상태 전이 이력 |
+| `GET /channels?status=&sort=&limit=&offset=` | 조건에 맞는 채널 목록 (요약 + 채널 전체의 최신 통계) |
 | `GET /channels/{channelId}` | 채널 현재 상태 |
 | `GET /channels/{channelId}/history?from=&to=` | 채널 통계 시계열 (성공한 run마다 한 항목, 수집 시각순) |
 | `GET /channels/{channelId}/metadata-history` | 채널 정적 필드 변경 이력 |
@@ -147,18 +148,20 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 | `GET /milestones?views=&limit=&offset=` | 조회수가 `views`(기본 1000000) 이상인 영상과 넘은 시기, 최근에 넘은 순 (기본 50개, 최대 100개) |
 | `GET /health` | 마지막 성공 수집이 스케줄을 따라오고 있으면 200, 아니면 503 |
 
-- 영상 목록의 `sort`는 `viewCount`, `likeCount`, `commentCount`, `publishedAt` 중 하나이며, 앞에 `-`를 붙이면 내림차순 (기본 `-viewCount`). 값이 없는 영상은 항상 맨 뒤.
-- 영상 목록의 `limit`는 기본 50, 최대 100. `total`은 페이지로 나누기 전의 영상 수.
-- 영상 목록은 기본으로 모든 추적 상태를 담으므로, 순위처럼 지금 볼 수 있는 영상만 필요하면 `status=Available`로 거른다.
+- 영상 목록의 `sort`는 `viewCount`, `likeCount`, `commentCount`, `publishedAt`, `statusSince` 중 하나, 채널 목록의 `sort`는 `viewCount`, `subscriberCount`, `videoCount`, `trackedVideoCount` 중 하나. 앞에 `-`를 붙이면 내림차순 (기본 `-viewCount`). 값이 없는 항목은 항상 맨 뒤.
+- 영상·채널 목록의 `limit`는 기본 50, 최대 100. `total`은 페이지로 나누기 전의 수.
+- 영상·채널 목록은 기본으로 모든 추적 상태를 담으므로, 순위처럼 지금 볼 수 있는 대상만 필요하면 `status=Available`로 거른다.
 - `ids`는 다른 파라미터와 함께 쓸 수 없다. 영상은 요청한 순서대로 돌려주고, 기록이 없거나 형식이 틀린 ID는 `missing`에 담는다.
-- 영상 목록의 `runId`, `collectedAt`은 마지막으로 성공한 run. `Available`이 아닌 영상의 통계는 마지막으로 조회된 때의 값이다.
+- 영상·채널 목록의 `runId`, `collectedAt`은 마지막으로 성공한 run. `Available`이 아닌 대상의 통계는 마지막으로 조회된 때의 값이다.
+- 영상의 `statusSince`는 지금 추적 상태를 처음 기록한 run의 시작 시각. `Unavailable`이면 그 run과 바로 앞 run 사이에 볼 수 없게 된 것이다. 최근에 볼 수 없게 된 영상은 `status=Unavailable&sort=-statusSince`로 찾는다.
+- 채널의 `viewCount`, `videoCount`는 채널 전체의 값이고, `trackedVideoCount`는 그 채널이 올린 영상 가운데 소스에 있는 영상 수. 일부공개 영상만 올린 채널은 `viewCount`가 0일 수 있다.
 - 조회수 증가 순위는 `to` 날짜(KST, 생략 시 마지막 성공 run의 날짜)까지의 마지막 성공 run과, 그 `days`일 전(기본 7, 최대 3650) 날짜까지의 마지막 성공 run을 비교한다. 그만큼 오래된 run이 없으면 첫 성공 run과 비교한다. `to`가 마지막 run보다 늦으면 비교 기간이 짧아지거나 순위가 비므로, 최신 순위는 `to` 없이 요청한다. `limit`는 기본 10, 최대 100.
 - 조회수 증가 순위의 실제 비교 기간은 수집이 빠졌으면 `days`보다 길 수 있으므로, 화면에는 응답의 `from`, `to`에 담긴 `collectedAt`을 표시한다.
 - 조회수 증가 순위에서 `from` run 뒤에 게시한 영상은 0에서 시작한 것으로 센다. 그 밖에 시작이나 끝의 조회수를 모르는 영상은 빼고, 그 수를 `excluded`에 담는다.
 - 조회수 돌파 기록에서 영상은 `lastBelow`(기준 미만이던 마지막 기록)와 `firstReached`(기준 이상이 된 첫 기록)의 `collectedAt` 사이에 기준을 넘었다. 첫 기록부터 기준 이상이면 `lastBelow`가 `null`이며, 게시한 뒤 `firstReached` 전에 넘었다는 것만 알 수 있다.
 - 조회수 돌파 기록은 `lastBelow`의 `collectedAt`이 늦은 순이며, `null`이면 `publishedAt`을 대신 쓴다. 조회수가 줄어 기준 아래로 내려간 영상은 담지 않는다.
 - 통계 시계열의 `from`, `to`는 `yyyy-MM-dd` 형식의 KST 날짜 (선택, 둘 다 포함). 그 run이 시작한 시각으로 거른다.
-- 시각(`publishedAt`, `startedAt`, `collectedAt` 등)은 UTC(ISO 8601, `Z`), 날짜(`recordedDate`, run이 시작한 날짜)는 KST 기준.
+- 시각(`publishedAt`, `startedAt`, `collectedAt`, `statusSince` 등)은 UTC(ISO 8601, `Z`), 날짜(`recordedDate`, run이 시작한 날짜)는 KST 기준.
 - 추적 상태 `status`: `Available` | `Unavailable` | `Untracked`.
 - 이력·통계 항목의 `runId`는 `/collection-runs`의 `id`와 대응한다.
 

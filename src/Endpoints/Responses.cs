@@ -31,6 +31,7 @@ namespace YoutubeStatKeeper.Service.Endpoints;
 /// <param name="LikeCount">좋아요 수.</param>
 /// <param name="CommentCount">댓글 수.</param>
 /// <param name="Status">추적 상태.</param>
+/// <param name="StatusSince">지금 추적 상태를 처음 기록한 run의 시작 UTC 시각. 상태 이력이 없으면 null.</param>
 public sealed record VideoResponse(
     string VideoId,
     string Title,
@@ -53,14 +54,16 @@ public sealed record VideoResponse(
     long? ViewCount,
     long? LikeCount,
     long? CommentCount,
-    TrackingStatus Status)
+    TrackingStatus Status,
+    DateTime? StatusSince)
 {
     /// <summary>
     /// 영상 엔티티를 응답으로 바꿉니다.
     /// </summary>
     /// <param name="video">영상 엔티티.</param>
+    /// <param name="statusSince">지금 추적 상태를 처음 기록한 run의 시작 UTC 시각.</param>
     /// <returns>영상 응답.</returns>
-    public static VideoResponse From(Video video)
+    public static VideoResponse From(Video video, DateTime? statusSince)
     {
         VideoMetadata metadata = video.Metadata;
         return new(
@@ -70,7 +73,7 @@ public sealed record VideoResponse(
             metadata.PrivacyStatus, metadata.Embeddable, metadata.MadeForKids,
             metadata.GetRegionAllowed(), metadata.GetRegionBlocked(), metadata.IsAgeRestricted,
             metadata.ScheduledStartAt, metadata.ActualStartAt, metadata.ActualEndAt,
-            video.ViewCount, video.LikeCount, video.CommentCount, video.Status);
+            video.ViewCount, video.LikeCount, video.CommentCount, video.Status, statusSince);
     }
 }
 
@@ -103,6 +106,7 @@ public sealed record VideoListResponse(
 /// <param name="LikeCount">좋아요 수.</param>
 /// <param name="CommentCount">댓글 수.</param>
 /// <param name="Status">추적 상태.</param>
+/// <param name="StatusSince">지금 추적 상태를 처음 기록한 run의 시작 UTC 시각. 상태 이력이 없으면 null.</param>
 public sealed record VideoSummaryResponse(
     string VideoId,
     string Title,
@@ -114,15 +118,16 @@ public sealed record VideoSummaryResponse(
     long? ViewCount,
     long? LikeCount,
     long? CommentCount,
-    TrackingStatus Status)
+    TrackingStatus Status,
+    DateTime? StatusSince)
 {
     /// <summary>
-    /// 영상 엔티티를 요약으로 바꾸는 식을 가져옵니다. 쿼리에 넣어 요약에 쓰는 컬럼만 읽습니다.
+    /// 영상 조회 결과를 요약으로 바꾸는 식을 가져옵니다. 쿼리에 넣어 요약에 쓰는 컬럼만 읽습니다.
     /// </summary>
-    public static Expression<Func<Video, VideoSummaryResponse>> FromVideo { get; } = video => new(
-        video.VideoId, video.Metadata.Title, video.Metadata.ChannelId, video.Metadata.ChannelTitle,
-        video.Metadata.PublishedAt, video.Metadata.DurationSeconds, video.Metadata.PrivacyStatus,
-        video.ViewCount, video.LikeCount, video.CommentCount, video.Status);
+    internal static Expression<Func<VideoRow, VideoSummaryResponse>> FromRow { get; } = x => new(
+        x.Video.VideoId, x.Video.Metadata.Title, x.Video.Metadata.ChannelId, x.Video.Metadata.ChannelTitle,
+        x.Video.Metadata.PublishedAt, x.Video.Metadata.DurationSeconds, x.Video.Metadata.PrivacyStatus,
+        x.Video.ViewCount, x.Video.LikeCount, x.Video.CommentCount, x.Video.Status, x.StatusSince);
 }
 
 /// <summary>
@@ -245,6 +250,53 @@ public sealed record ChannelResponse(
         channel.ChannelId, channel.Metadata.Title, channel.Metadata.Description,
         channel.Metadata.CustomUrl, channel.Metadata.PublishedAt,
         channel.SubscriberCount, channel.HiddenSubscriberCount, channel.ViewCount, channel.VideoCount, channel.Status);
+}
+
+/// <summary>
+/// GET /channels의 응답 본문인 채널 목록입니다.
+/// </summary>
+/// <param name="RunId">마지막으로 성공한 run의 ID. 없으면 null.</param>
+/// <param name="CollectedAt">마지막으로 성공한 run의 시작 UTC 시각. 없으면 null.</param>
+/// <param name="Total">페이지로 나누기 전, 조건에 맞는 채널 수.</param>
+/// <param name="Items">채널 목록.</param>
+public sealed record ChannelListResponse(
+    int? RunId,
+    DateTime? CollectedAt,
+    int Total,
+    IReadOnlyList<ChannelSummaryResponse> Items);
+
+/// <summary>
+/// GET /channels의 항목인 채널 요약입니다. 설명은 GET /channels/{channelId}에만 담습니다.
+/// </summary>
+/// <param name="ChannelId">채널 ID.</param>
+/// <param name="Title">채널 제목.</param>
+/// <param name="CustomUrl">채널의 사용자 지정 URL(핸들).</param>
+/// <param name="PublishedAt">채널을 만든 UTC 시각.</param>
+/// <param name="SubscriberCount">구독자 수.</param>
+/// <param name="HiddenSubscriberCount">True면 구독자 수를 숨긴 채널이고, false면 공개한 채널입니다.</param>
+/// <param name="ViewCount">채널 전체 조회수.</param>
+/// <param name="VideoCount">채널에 올라온 영상 수.</param>
+/// <param name="TrackedVideoCount">이 채널이 올린 영상 가운데 소스에 있는 영상 수. 지금 조회되지 않는 영상도 셉니다.</param>
+/// <param name="Status">추적 상태.</param>
+public sealed record ChannelSummaryResponse(
+    string ChannelId,
+    string Title,
+    string? CustomUrl,
+    DateTime? PublishedAt,
+    long? SubscriberCount,
+    bool? HiddenSubscriberCount,
+    long? ViewCount,
+    long? VideoCount,
+    int TrackedVideoCount,
+    TrackingStatus Status)
+{
+    /// <summary>
+    /// 채널 조회 결과를 요약으로 바꾸는 식을 가져옵니다. 쿼리에 넣어 요약에 쓰는 컬럼만 읽습니다.
+    /// </summary>
+    internal static Expression<Func<ChannelRow, ChannelSummaryResponse>> FromRow { get; } = x => new(
+        x.Channel.ChannelId, x.Channel.Metadata.Title, x.Channel.Metadata.CustomUrl, x.Channel.Metadata.PublishedAt,
+        x.Channel.SubscriberCount, x.Channel.HiddenSubscriberCount, x.Channel.ViewCount, x.Channel.VideoCount,
+        x.TrackedVideoCount, x.Channel.Status);
 }
 
 /// <summary>
