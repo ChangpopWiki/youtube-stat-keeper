@@ -24,13 +24,18 @@ public static class ServiceCollectionExtensions
         services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));
 
     /// <summary>
-    /// API JSON이 TrackingStatus 등 enum을 문자열("Available")로 직렬화하게 합니다.
+    /// API JSON이 TrackingStatus 등 enum을 문자열("Available")로, 숫자를 숫자로만 다루게 합니다.
     /// </summary>
     /// <param name="services">서비스 컬렉션.</param>
     /// <returns>같은 서비스 컬렉션.</returns>
     public static IServiceCollection AddApiJson(this IServiceCollection services) =>
         services.ConfigureHttpJsonOptions(options =>
-            options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+        {
+            options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+
+            // 기본값은 문자열로 적은 숫자도 읽으므로, API 문서에 숫자의 형식이 "숫자 또는 문자열"로 나옵니다.
+            options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
+        });
 
     /// <summary>
     /// 소스 설정을 검증하고, 설정된 종류의 영상 ID 소스를 등록합니다.

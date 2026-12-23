@@ -29,18 +29,28 @@ public static class RunEndpoints
     /// <param name="app">웹 앱.</param>
     public static void MapRunEndpoints(this WebApplication app)
     {
-        app.MapGet("/collection-runs", GetRunsAsync);
-        app.MapGet("/health", GetHealthAsync);
+        app.MapGet("/collection-runs", GetRunsAsync)
+            .WithTags(ApiDocs.CollectionTag)
+            .WithTitle("수집 실행 기록")
+            .WithLimit(DefaultRunLimit, MaxRunLimit);
+        app.MapGet("/health", GetHealthAsync)
+            .WithTags(ApiDocs.CollectionTag)
+            .WithTitle("수집 상태 점검")
+            .Produces<HealthResponse>()
+            .Produces<HealthResponse>(StatusCodes.Status503ServiceUnavailable);
     }
 
     /// <summary>
     /// GET /collection-runs 요청을 처리하며, 최근 run을 시작 시각 내림차순으로 반환합니다.
     /// </summary>
-    /// <param name="limit">조회할 run 수. 1에서 <see cref="MaxRunLimit"/> 사이로 맞춥니다.</param>
+    /// <remarks>
+    /// 최근에 시작한 수집부터 나옵니다. 다른 응답의 runId는 여기의 id와 같습니다.
+    /// </remarks>
+    /// <param name="limit">조회할 run 수. 범위를 벗어나면 가장 가까운 값으로 맞춥니다.</param>
     /// <param name="runStore">run 기록을 읽을 run 저장소.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>run 목록.</returns>
-    private static async Task<Ok<List<RunResponse>>> GetRunsAsync(
+    internal static async Task<Ok<List<RunResponse>>> GetRunsAsync(
         int? limit, RunStore runStore, CancellationToken cancellationToken)
     {
         // 요청 수를 범위 안으로 맞춰 최근 run을 읽습니다.
@@ -54,12 +64,15 @@ public static class RunEndpoints
     /// <summary>
     /// GET /health 요청을 처리하며, 수집이 스케줄을 따라오는지 판정 근거와 함께 반환합니다.
     /// </summary>
+    /// <remarks>
+    /// 수집이 예정대로 되고 있으면 200, 밀렸으면 503입니다.
+    /// </remarks>
     /// <param name="runStore">run 기록을 읽을 run 저장소.</param>
     /// <param name="options">수집 설정.</param>
     /// <param name="time">현재 시각에 쓰는 시계.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>정상이면 200, 아니면 503 응답.</returns>
-    private static async Task<JsonHttpResult<HealthResponse>> GetHealthAsync(
+    internal static async Task<JsonHttpResult<HealthResponse>> GetHealthAsync(
         RunStore runStore, IOptions<CollectionOptions> options, TimeProvider time, CancellationToken cancellationToken)
     {
         // 마지막 성공 run과, 지금쯤 채워졌어야 하는 예정분의 run을 읽습니다.

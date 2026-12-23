@@ -18,25 +18,42 @@ public static class VideoEndpoints
     public static void MapVideoEndpoints(this WebApplication app)
     {
         // 같은 경로 아래로 묶습니다.
-        RouteGroupBuilder group = app.MapGroup("/videos");
+        RouteGroupBuilder group = app.MapGroup("/videos").WithTags(ApiDocs.VideoTag);
 
         // 조회 엔드포인트를 연결합니다.
-        group.MapGet("/", GetVideosAsync);
-        group.MapGet("/{videoId}", GetVideoAsync);
-        group.MapGet("/{videoId}/history", GetVideoHistoryAsync);
-        group.MapGet("/{videoId}/metadata-history", GetVideoMetadataHistoryAsync);
-        group.MapGet("/{videoId}/status-history", GetVideoStatusHistoryAsync);
+        group.MapGet("/", GetVideosAsync)
+            .WithTitle("영상 목록")
+            .WithParameter("status", choices: Enum.GetNames<TrackingStatus>())
+            .WithParameter("sort", choices: ListSort.Choices(VideoSort.Keys), note: $"기본값은 {VideoSort.Default}입니다.")
+            .WithLimit();
+        group.MapGet("/{videoId}", GetVideoAsync)
+            .WithTitle("영상 하나")
+            .WithParameter("videoId", example: ApiDocs.ExampleVideoId);
+        group.MapGet("/{videoId}/history", GetVideoHistoryAsync)
+            .WithTitle("영상 통계 추이")
+            .WithParameter("videoId", example: ApiDocs.ExampleVideoId);
+        group.MapGet("/{videoId}/metadata-history", GetVideoMetadataHistoryAsync)
+            .WithTitle("영상 정보 이력")
+            .WithParameter("videoId", example: ApiDocs.ExampleVideoId);
+        group.MapGet("/{videoId}/status-history", GetVideoStatusHistoryAsync)
+            .WithTitle("영상 상태 이력")
+            .WithParameter("videoId", example: ApiDocs.ExampleVideoId);
     }
 
     /// <summary>
     /// GET /videos 요청을 처리하며, 조건에 맞는 영상이나 ids로 지정한 영상의 요약을 반환합니다.
     /// </summary>
+    /// <remarks>
+    /// ids를 넣으면 그 영상만 요청한 순서대로 조회합니다. 기록이 없거나 형식이 틀린 ID는 missing에 나옵니다.
+    /// 정렬할 값이 없는 영상은 정렬 방향과 관계없이 맨 뒤에 나옵니다.
+    /// 지금 볼 수 있는 영상만 필요하면 status를 Available로 지정하세요.
+    /// </remarks>
     /// <param name="query">목록 조건.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="runStore">마지막 성공 run을 읽을 run 저장소.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>영상 목록. 조건이 잘못되었으면 400.</returns>
-    private static async Task<Results<Ok<VideoListResponse>, ValidationProblem>> GetVideosAsync(
+    internal static async Task<Results<Ok<VideoListResponse>, ValidationProblem>> GetVideosAsync(
         [AsParameters] VideoListQuery query,
         AppDbContext dbContext,
         RunStore runStore,
@@ -61,9 +78,7 @@ public static class VideoEndpoints
         // 정렬합니다.
         IQueryable<VideoRow>? sorted = videos.WithStatusSince(dbContext).SortedBy(query.Sort ?? VideoSort.Default);
         if (sorted is null)
-            return ListRequest.Invalid(
-                "sort",
-                "sort는 viewCount, likeCount, commentCount, publishedAt, statusSince 중 하나여야 하며, 앞에 -를 붙이면 내림차순입니다.");
+            return ListRequest.Invalid("sort", ListSort.Message(VideoSort.Keys));
 
         // 전체 수를 세고, 범위 안으로 맞춘 페이지 하나를 읽습니다.
         int total = await videos.CountAsync(cancellationToken);
@@ -111,11 +126,14 @@ public static class VideoEndpoints
     /// <summary>
     /// GET /videos/{videoId} 요청을 처리하며, 영상의 최신 정보를 반환합니다.
     /// </summary>
+    /// <remarks>
+    /// 영상 목록에는 없는 설명, 태그, 지역 제한도 볼 수 있습니다.
+    /// </remarks>
     /// <param name="videoId">영상 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>영상 정보. 없으면 404.</returns>
-    private static async Task<Results<Ok<VideoResponse>, NotFound>> GetVideoAsync(
+    internal static async Task<Results<Ok<VideoResponse>, NotFound>> GetVideoAsync(
         string videoId, AppDbContext dbContext, CancellationToken cancellationToken)
     {
         VideoRow? row = await dbContext.Videos
@@ -129,13 +147,16 @@ public static class VideoEndpoints
     /// <summary>
     /// GET /videos/{videoId}/history 요청을 처리하며, run마다 남은 통계를 수집 시각 오름차순으로 반환합니다.
     /// </summary>
+    /// <remarks>
+    /// 성공한 수집마다 한 항목씩, 이른 순서로 나옵니다. 추이 그래프를 그릴 때 쓸 수 있습니다.
+    /// </remarks>
     /// <param name="videoId">영상 ID.</param>
     /// <param name="from">시작 날짜(KST, 포함). 없으면 처음부터.</param>
     /// <param name="to">끝 날짜(KST, 포함). 없으면 끝까지.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>run별 통계 목록.</returns>
-    private static async Task<Ok<List<VideoStatsResponse>>> GetVideoHistoryAsync(
+    internal static async Task<Ok<List<VideoStatsResponse>>> GetVideoHistoryAsync(
         string videoId,
         DateOnly? from,
         DateOnly? to,
@@ -157,11 +178,14 @@ public static class VideoEndpoints
     /// <summary>
     /// GET /videos/{videoId}/metadata-history 요청을 처리하며, 메타데이터 이력을 최신순으로 반환합니다.
     /// </summary>
+    /// <remarks>
+    /// 제목이나 설명 같은 정보가 바뀔 때마다 한 항목씩, 최신순으로 나옵니다.
+    /// </remarks>
     /// <param name="videoId">영상 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>메타데이터 이력 목록.</returns>
-    private static async Task<Ok<List<VideoMetadataResponse>>> GetVideoMetadataHistoryAsync(
+    internal static async Task<Ok<List<VideoMetadataResponse>>> GetVideoMetadataHistoryAsync(
         string videoId,
         AppDbContext dbContext,
         CancellationToken cancellationToken)
@@ -181,11 +205,14 @@ public static class VideoEndpoints
     /// <summary>
     /// GET /videos/{videoId}/status-history 요청을 처리하며, 상태 이력을 최신순으로 반환합니다.
     /// </summary>
+    /// <remarks>
+    /// 추적 상태가 바뀔 때마다 한 항목씩, 최신순으로 나옵니다.
+    /// </remarks>
     /// <param name="videoId">영상 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>상태 이력 목록.</returns>
-    private static async Task<Ok<List<StatusHistoryResponse>>> GetVideoStatusHistoryAsync(
+    internal static async Task<Ok<List<StatusHistoryResponse>>> GetVideoStatusHistoryAsync(
         string videoId,
         AppDbContext dbContext,
         CancellationToken cancellationToken)
@@ -206,11 +233,11 @@ public static class VideoEndpoints
 /// <summary>
 /// GET /videos의 쿼리 파라미터입니다.
 /// </summary>
-/// <param name="Ids">콤마로 이은 영상 ID. 있으면 다른 파라미터를 함께 쓸 수 없습니다.</param>
-/// <param name="ChannelId">이 채널이 올린 영상만 남깁니다. 없으면 모든 채널.</param>
-/// <param name="Status">이 추적 상태인 영상만 남깁니다. 없으면 모든 상태.</param>
-/// <param name="Sort">정렬 기준. 앞에 -가 붙으면 내림차순이고, 없으면 <see cref="VideoSort.Default"/>입니다.</param>
-/// <param name="Limit">조회할 영상 수. 1에서 <see cref="ListRequest.MaxLimit"/> 사이로 맞춥니다.</param>
+/// <param name="Ids">콤마로 이은 영상 ID. 최대 100개이며, 다른 파라미터와 함께 쓸 수 없습니다.</param>
+/// <param name="ChannelId">이 채널이 올린 영상만 조회합니다. 비우면 모든 채널의 영상을 조회합니다.</param>
+/// <param name="Status">이 추적 상태인 영상만 조회합니다. 비우면 모든 상태의 영상을 조회합니다.</param>
+/// <param name="Sort">정렬 기준. 앞에 -가 붙으면 내림차순입니다.</param>
+/// <param name="Limit">조회할 영상 수. 범위를 벗어나면 가장 가까운 값으로 맞춥니다.</param>
 /// <param name="Offset">건너뛸 영상 수. 음수면 0으로 맞춥니다.</param>
 public sealed record VideoListQuery(
     string? Ids,

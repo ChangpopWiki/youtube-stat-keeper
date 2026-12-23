@@ -34,18 +34,28 @@ public static class ViewGrowthEndpoints
     /// 조회수 증가 순위 엔드포인트를 연결합니다.
     /// </summary>
     /// <param name="app">웹 앱.</param>
-    public static void MapViewGrowthEndpoints(this WebApplication app) => app.MapGet("/view-growth", GetViewGrowthAsync);
+    public static void MapViewGrowthEndpoints(this WebApplication app) =>
+        app.MapGet("/view-growth", GetViewGrowthAsync)
+            .WithTags(ApiDocs.RankingTag)
+            .WithTitle("조회수 증가 순위")
+            .WithParameter("days", note: $"기본값은 {DefaultDays}, 최댓값은 {MaxDays}입니다.")
+            .WithLimit(DefaultLimit, MaxLimit);
 
     /// <summary>
     /// GET /view-growth 요청을 처리하며, 조회수가 늘어난 영상을 증가량 내림차순으로 반환합니다.
     /// </summary>
-    /// <param name="days">며칠 동안의 증가량인지. 1에서 <see cref="MaxDays"/> 사이로 맞춥니다.</param>
+    /// <remarks>
+    /// to 날짜까지의 마지막 수집과, 그 days일 전까지의 마지막 수집을 비교합니다.
+    /// 수집이 빠졌으면 실제 비교 기간이 days와 다를 수 있으므로, 기간은 응답의 from과 to로 확인합니다.
+    /// 최신 순위가 필요하면 to를 비워 두세요.
+    /// </remarks>
+    /// <param name="days">며칠 동안의 증가량인지. 범위를 벗어나면 가장 가까운 값으로 맞춥니다.</param>
     /// <param name="to">끝 날짜(KST, 포함). 없으면 마지막 성공 run이 시작한 날짜.</param>
-    /// <param name="limit">조회할 영상 수. 1에서 <see cref="MaxLimit"/> 사이로 맞춥니다.</param>
+    /// <param name="limit">조회할 영상 수. 범위를 벗어나면 가장 가까운 값으로 맞춥니다.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>조회수 증가 순위. 비교할 run이 둘이 안 되면 빈 순위.</returns>
-    private static async Task<Ok<ViewGrowthResponse>> GetViewGrowthAsync(
+    internal static async Task<Ok<ViewGrowthResponse>> GetViewGrowthAsync(
         int? days, DateOnly? to, int? limit, AppDbContext dbContext, CancellationToken cancellationToken)
     {
         // 끝 날짜까지의 마지막 성공 run을 끝으로 삼습니다. 그때까지 성공한 run이 없으면 비교할 것이 없습니다.

@@ -13,6 +13,11 @@ internal static class VideoSort
     public const string Default = "-viewCount";
 
     /// <summary>
+    /// 쓸 수 있는 정렬 기준을 가져옵니다. <see cref="SortedBy"/>가 처리하는 기준과 같아야 합니다.
+    /// </summary>
+    public static IReadOnlyList<string> Keys { get; } = ["viewCount", "likeCount", "commentCount", "publishedAt", "statusSince"];
+
+    /// <summary>
     /// 영상을 sort 값에 맞게 정렬합니다. 값이 없는 영상은 방향과 관계없이 맨 뒤에 둡니다.
     /// </summary>
     /// <param name="videos">정렬할 영상.</param>

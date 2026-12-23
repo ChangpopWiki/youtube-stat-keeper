@@ -13,6 +13,11 @@ internal static class ChannelSort
     public const string Default = "-viewCount";
 
     /// <summary>
+    /// 쓸 수 있는 정렬 기준을 가져옵니다. <see cref="SortedBy"/>가 처리하는 기준과 같아야 합니다.
+    /// </summary>
+    public static IReadOnlyList<string> Keys { get; } = ["viewCount", "subscriberCount", "videoCount", "trackedVideoCount"];
+
+    /// <summary>
     /// 채널을 sort 값에 맞게 정렬합니다. 값이 없는 채널은 방향과 관계없이 맨 뒤에 둡니다.
     /// </summary>
     /// <param name="channels">정렬할 채널.</param>

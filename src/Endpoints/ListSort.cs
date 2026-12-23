@@ -16,6 +16,21 @@ internal static class ListSort
         sort.StartsWith('-') ? (sort[1..], true) : (sort, false);
 
     /// <summary>
+    /// 정렬 기준마다 내림차순과 오름차순의 sort 값을 만듭니다.
+    /// </summary>
+    /// <param name="keys">정렬 기준.</param>
+    /// <returns>요청에 쓸 수 있는 sort 값.</returns>
+    public static IEnumerable<string> Choices(IEnumerable<string> keys) => keys.SelectMany(key => new[] { $"-{key}", key });
+
+    /// <summary>
+    /// 모르는 정렬 기준을 거절할 때의 메시지를 만듭니다.
+    /// </summary>
+    /// <param name="keys">정렬 기준.</param>
+    /// <returns>쓸 수 있는 정렬 기준을 알리는 메시지.</returns>
+    public static string Message(IEnumerable<string> keys) =>
+        $"sort는 {string.Join(", ", keys)} 중 하나여야 하며, 앞에 -를 붙이면 내림차순입니다.";
+
+    /// <summary>
     /// 값이 있는 항목을 먼저 정렬하고, 값이 같으면 ID순으로 놓습니다. 값이 없는 항목은 방향과 관계없이 맨 뒤에 둡니다.
     /// 같은 값끼리의 순서가 요청마다 달라지면 페이지 사이에 항목이 겹치거나 빠지기 때문입니다.
     /// </summary>

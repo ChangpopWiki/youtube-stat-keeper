@@ -14,17 +14,25 @@ public static class ChangeEndpoints
     /// 변경 기록 엔드포인트를 연결합니다.
     /// </summary>
     /// <param name="app">웹 앱.</param>
-    public static void MapChangeEndpoints(this WebApplication app) => app.MapGet("/changes", GetChangesAsync);
+    public static void MapChangeEndpoints(this WebApplication app) =>
+        app.MapGet("/changes", GetChangesAsync)
+            .WithTags(ApiDocs.CollectionTag)
+            .WithTitle("영상·채널 변경 기록")
+            .WithParameter("from", example: 0);
 
     /// <summary>
     /// GET /changes 요청을 처리하며, from 초과 to 이하의 run이 남긴 변경을 대상별 시간순으로 반환합니다.
     /// </summary>
-    /// <param name="from">범위의 시작 run ID. 이 run이 남긴 변경은 담지 않습니다.</param>
+    /// <remarks>
+    /// run ID는 수집 실행 기록에서 확인합니다. from이 0이면 처음부터 봅니다.
+    /// 제목 같은 정보와 추적 상태의 변경만 나오고, 조회수 같은 통계는 나오지 않습니다.
+    /// </remarks>
+    /// <param name="from">범위의 시작 run ID. 이 run의 변경은 포함하지 않습니다.</param>
     /// <param name="to">범위의 끝 run ID. 없으면 마지막 run.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>변경 기록. 범위가 잘못되었으면 400.</returns>
-    private static async Task<Results<Ok<ChangeLogResponse>, ValidationProblem>> GetChangesAsync(
+    internal static async Task<Results<Ok<ChangeLogResponse>, ValidationProblem>> GetChangesAsync(
         int from, int? to, AppDbContext dbContext, CancellationToken cancellationToken)
     {
         // 끝 run을 정합니다. 없으면 마지막 run까지 봅니다.

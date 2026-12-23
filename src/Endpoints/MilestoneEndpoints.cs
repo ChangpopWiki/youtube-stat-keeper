@@ -20,19 +20,28 @@ public static class MilestoneEndpoints
     /// 조회수 돌파 기록 엔드포인트를 연결합니다.
     /// </summary>
     /// <param name="app">웹 앱.</param>
-    public static void MapMilestoneEndpoints(this WebApplication app) => app.MapGet("/milestones", GetMilestonesAsync);
+    public static void MapMilestoneEndpoints(this WebApplication app) =>
+        app.MapGet("/milestones", GetMilestonesAsync)
+            .WithTags(ApiDocs.RankingTag)
+            .WithTitle("조회수 돌파 기록")
+            .WithParameter("views", note: $"기본값은 {DefaultViews}입니다.")
+            .WithLimit();
 
     /// <summary>
     /// GET /milestones 요청을 처리하며, 조회수가 기준 이상인 영상을 최근에 넘은 순서로 반환합니다.
     /// </summary>
-    /// <param name="views">기준 조회수. 1 이상이어야 하고, 없으면 <see cref="DefaultViews"/>입니다.</param>
-    /// <param name="limit">조회할 영상 수. 1에서 <see cref="ListRequest.MaxLimit"/> 사이로 맞춥니다.</param>
+    /// <remarks>
+    /// 영상은 lastBelow와 firstReached의 수집 시각 사이에 기준을 넘었습니다.
+    /// lastBelow가 null이면 첫 기록부터 기준 이상이었으므로, 게시한 뒤 firstReached 전에 넘었다는 것만 알 수 있습니다.
+    /// </remarks>
+    /// <param name="views">기준 조회수. 1 이상이어야 합니다.</param>
+    /// <param name="limit">조회할 영상 수. 범위를 벗어나면 가장 가까운 값으로 맞춥니다.</param>
     /// <param name="offset">건너뛸 영상 수. 음수면 0으로 맞춥니다.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="runStore">마지막 성공 run을 읽을 run 저장소.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>조회수 돌파 기록. 기준이 잘못되었으면 400.</returns>
-    private static async Task<Results<Ok<MilestoneListResponse>, ValidationProblem>> GetMilestonesAsync(
+    internal static async Task<Results<Ok<MilestoneListResponse>, ValidationProblem>> GetMilestonesAsync(
         long? views,
         int? limit,
         int? offset,

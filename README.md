@@ -129,6 +129,8 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 
 ## API 엔드포인트
 
+브라우저로 `/docs`를 열면 API 문서를 보면서 요청을 보내 볼 수 있습니다. OpenAPI 문서는 `/openapi/v1.json`에 있습니다.
+
 | 엔드포인트 | 설명 |
 |-----------|------|
 | `GET /videos?channelId=&status=&sort=&limit=&offset=` | 조건에 맞는 영상 목록 (요약 + 최신 통계) |

@@ -12,6 +12,7 @@ string connectionString = AppStartup.ResolveConnectionString(
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddDatabase(connectionString);
 builder.Services.AddApiJson();
+builder.Services.AddApiDocs();
 builder.Services.AddVideoSource();
 builder.Services.AddYouTubeClient();
 builder.Services.AddRunPipeline();
@@ -53,6 +54,9 @@ app.MapRunEndpoints();
 app.MapChangeEndpoints();
 app.MapViewGrowthEndpoints();
 app.MapMilestoneEndpoints();
+
+// API 문서와 화면을 연결합니다. 공개 API이고 읽기만 하므로 운영 환경에서도 엽니다.
+app.MapApiDocs();
 
 // 웹 호스트를 실행합니다.
 app.Run();
