@@ -20,6 +20,10 @@ services:
     ports:
       - "${DEV_PORT:-8080}:8080"
 
+  # 개발 DB는 백업하지 않는다.
+  backup:
+    profiles: ["ops"]
+
   # 강제 재수집용 원샷 서비스 — `docker compose up collect-now`로 실행.
   # watch 대신 dotnet run으로 띄워 수집 완료 후 프로세스가 바로 종료되게 한다.
   # profiles(ops) 지정으로 전체 기동(docker compose up -d)에서는 제외된다.

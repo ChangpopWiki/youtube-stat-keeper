@@ -21,6 +21,7 @@
 
 ```bash
 cp .env.example .env   # 설정 채우기
+docker network create chp_proxy   # 처음 한 번만. 리버스 프록시, 위키와 함께 쓰는 네트워크
 docker compose up -d
 ```
 
@@ -107,6 +108,32 @@ docker compose up -d
 
 `IMAGE_TAG`를 지정하면 해당 버전(`26.10-r3` 형식)으로 고정되고, 비우면 `latest`를 씁니다. GHCR 패키지가 private이면 서버에서 `read:packages` 권한의 PAT로 `docker login ghcr.io`를 먼저 실행합니다.
 
+컨테이너는 외부 네트워크 `chp_proxy`에 연결되며 포트를 직접 열지 않습니다. 같은 네트워크의 위키는 `http://youtube-stat-keeper:8080`으로 접속하고, 공개 주소 `https://yt-stats.changpop.wiki`는 [infra-compose-stacks](https://github.com/ChangpopWiki/infra-compose-stacks)의 리버스 프록시가 연결합니다.
+
+### 백업과 복원
+
+`backup` 서비스가 매일 05:00(KST)에 DB를 복사해 손상 여부를 검사하고, 압축한 파일을 `var/backup/`과 Backblaze B2에 저장합니다. 서비스를 멈출 필요는 없습니다.
+
+- `daily/`: 최근 `MAX_DAILY_BACKUPS`개(기본 7개)
+- `monthly/`: 달마다 마지막 백업 하나. 지우지 않습니다.
+- B2: 올린 파일을 지우지 않습니다. `.env`에 `B2_BUCKET_NAME`이 없으면 서버에만 백업을 남기고 실패로 기록합니다.
+
+바로 백업하려면:
+
+```bash
+docker compose exec backup python /scripts/backup_db.py
+```
+
+복원할 때는 서비스를 멈추고 지금의 DB 파일을 옮긴 다음, 백업의 압축을 풀어 그 자리에 둡니다.
+
+```bash
+docker compose stop youtube-stat-keeper
+mkdir var/before-restore
+mv var/youtube-stat-keeper.db* var/before-restore/
+gunzip --stdout var/backup/daily/<백업 파일>.db.gz > var/youtube-stat-keeper.db
+docker compose up --detach
+```
+
 ### CI 이미지 빌드
 
 `.github/workflows/docker.yml`이 main push(소스·빌드 설정 변경 시)마다 테스트 후 amd64·arm64 이미지를 빌드해 `ghcr.io/changpopwiki/youtube-stat-keeper`에 push합니다. 태그는 `latest`, `YY.M-r<실행 번호>`, `sha-<커밋>`입니다. Actions 탭에서 수동 실행(`workflow_dispatch`)하면 기본적으로 빌드만 하고, `GHCR에 푸시하기`를 켜면 push합니다.
@@ -183,6 +210,7 @@ src/                # ASP.NET Core 앱 하나(YoutubeStatKeeper.Service.csproj)
 ├── Workers/        # 상주 스케줄러(RunScheduler, BackgroundService)
 └── Endpoints/      # Minimal API 엔드포인트
 tests/              # 테스트 프로젝트 하나(YoutubeStatKeeper.Tests.csproj), src와 같은 폴더 구성
+backup/             # DB 백업 스크립트와 실행 예약
 ```
 
 수집 흐름은 다음 순서로 읽으면 따라가기 쉽습니다.

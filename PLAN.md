@@ -204,4 +204,5 @@ ASP.NET Core 앱 하나(**Service** 프로젝트)이며 `src/` 바로 아래에 
 - 빌드 입력은 Dockerfile의 `COPY`로 명시한다. BuildKit은 `COPY`가 참조하는 파일만 빌드 컨텍스트에서 전송하므로 `.dockerignore`는 두지 않는다. 새 빌드 입력이 생기면 Dockerfile만 고친다.
 - `.gitignore`에는 이 프로젝트가 생성하는 것만 적는다. IDE·개인 도구 산출물은 각자 global ignore에서 처리한다.
 - 패키지 버전은 Central Package Management(`Directory.Packages.props`)로 고정하고 와일드카드 버전은 쓰지 않는다.
-- 실제 스택 편입 방식(네트워크, 라우팅, 시크릿)은 별도 배포 설정에서 처리한다.
+- 배포 서버에서는 이 저장소를 그대로 복제해 `compose.yaml`로 실행한다. 시크릿은 서버의 `.env`에 두고, 외부 네트워크 `chp_proxy`로 리버스 프록시와 위키에 연결한다. 공개 주소(`yt-stats.changpop.wiki`)의 라우팅은 `infra-compose-stacks` 저장소가 맡는다.
+- DB는 매일 SQLite 온라인 백업으로 복사해 서버와 원격 저장소(B2)에 함께 둔다. 과거 통계는 다시 수집할 수 없으므로 서버를 잃어도 복원할 수 있어야 한다. 손상 검사를 통과한 백업만 남기고, 원격의 백업은 자동으로 지우지 않는다.
