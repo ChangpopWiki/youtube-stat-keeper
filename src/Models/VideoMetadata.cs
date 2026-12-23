@@ -54,7 +54,7 @@ public sealed record VideoMetadata(
 
     /// <summary>
     /// 국가 코드 목록을 정렬해 저장 형식으로 잇습니다.
-    /// API가 순서만 바꿔 돌려줘도 메타데이터 변경으로 잡히지 않게 정렬합니다.
+    /// API가 순서만 바꿔 반환해도 메타데이터 변경으로 잡히지 않게 정렬합니다.
     /// </summary>
     /// <param name="regions">국가 코드 목록.</param>
     /// <returns>정렬해 콤마로 이은 문자열. 목록이 없으면 null.</returns>

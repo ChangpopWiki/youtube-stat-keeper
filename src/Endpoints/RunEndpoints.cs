@@ -14,7 +14,7 @@ namespace YoutubeStatKeeper.Service.Endpoints;
 public static class RunEndpoints
 {
     /// <summary>
-    /// run 목록 요청에 limit가 없을 때 돌려줄 run 수입니다.
+    /// run 목록 요청에 limit가 없을 때 조회할 run 수입니다.
     /// </summary>
     internal const int DefaultRunLimit = 30;
 
@@ -34,9 +34,9 @@ public static class RunEndpoints
     }
 
     /// <summary>
-    /// GET /collection-runs 요청을 처리하며, 최근 run을 시작 시각 내림차순으로 돌려줍니다.
+    /// GET /collection-runs 요청을 처리하며, 최근 run을 시작 시각 내림차순으로 반환합니다.
     /// </summary>
-    /// <param name="limit">돌려줄 run 수. 1에서 <see cref="MaxRunLimit"/> 사이로 맞춥니다.</param>
+    /// <param name="limit">조회할 run 수. 1에서 <see cref="MaxRunLimit"/> 사이로 맞춥니다.</param>
     /// <param name="runStore">run 기록을 읽을 run 저장소.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>run 목록.</returns>
@@ -52,7 +52,7 @@ public static class RunEndpoints
     }
 
     /// <summary>
-    /// GET /health 요청을 처리하며, 수집이 스케줄을 따라오는지 판정 근거와 함께 돌려줍니다.
+    /// GET /health 요청을 처리하며, 수집이 스케줄을 따라오는지 판정 근거와 함께 반환합니다.
     /// </summary>
     /// <param name="runStore">run 기록을 읽을 run 저장소.</param>
     /// <param name="options">수집 설정.</param>
@@ -68,7 +68,7 @@ public static class RunEndpoints
         IReadOnlyList<Run> scheduledRuns = await runStore.ListStartedSinceOrRunningAsync(
             RunSchedule.LastScheduledUtc(nowUtc, options.Value), cancellationToken);
 
-        // 판정하고 상태 코드와 함께 돌려줍니다.
+        // 판정하고 상태 코드와 함께 반환합니다.
         HealthEvaluation evaluation = RunHealth.Evaluate(nowUtc, options.Value, lastSucceeded, scheduledRuns);
         var body = new HealthResponse(
             evaluation.IsHealthy ? "Healthy" : "Unhealthy",

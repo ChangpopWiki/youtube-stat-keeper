@@ -9,7 +9,7 @@ namespace YoutubeStatKeeper.Tests.YouTube;
 public class YouTubeClientTests
 {
     /// <summary>
-    /// ISO 8601 기간을 초로 바꾸고, 값이 없거나 잘못되면 0을 돌려주는지 확인합니다.
+    /// ISO 8601 기간을 초로 바꾸고, 값이 없거나 잘못되면 0을 반환하는지 확인합니다.
     /// </summary>
     /// <param name="input">API가 준 영상 길이.</param>
     /// <param name="expected">기대하는 초.</param>

@@ -143,7 +143,7 @@ public class PipelinePrefetchTests : IDisposable
     }
 
     /// <summary>
-    /// 시드와 같은 영상·채널을 새 통계로 돌려주는 대역으로 수집 서비스를 만듭니다.
+    /// 시드와 같은 영상·채널을 새 통계로 반환하는 대역으로 수집 서비스를 만듭니다.
     /// </summary>
     /// <param name="dbContext">서비스가 쓸 DB 컨텍스트.</param>
     /// <returns>수집 서비스.</returns>

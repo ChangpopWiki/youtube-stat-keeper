@@ -54,9 +54,9 @@ public class CargoVideoIdSourceTests
     };
 
     /// <summary>
-    /// 요청마다 offset을 기록하며 페이지를 차례로 돌려주는 가짜 HTTP 처리기를 만듭니다.
+    /// 요청마다 offset을 기록하며 페이지를 차례로 반환하는 가짜 HTTP 처리기를 만듭니다.
     /// </summary>
-    /// <param name="pages">차례로 돌려줄 페이지.</param>
+    /// <param name="pages">차례로 반환할 페이지.</param>
     /// <param name="offsets">요청받은 offset을 쌓을 목록.</param>
     /// <returns>가짜 HTTP 처리기.</returns>
     private static MockHttpMessageHandler RecordingOffsets(Queue<string> pages, List<string> offsets)
@@ -96,7 +96,7 @@ public class CargoVideoIdSourceTests
     }
 
     /// <summary>
-    /// 빈 행 배열이면 빈 결과를 돌려주는지 확인합니다.
+    /// 빈 행 배열이면 빈 결과를 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task ParseCargoResponse_EmptyCargoQuery_ReturnsEmpty()
@@ -214,7 +214,7 @@ public class CargoVideoIdSourceTests
     }
 
     /// <summary>
-    /// 올바른 URL이면 문제없음(null)을 돌려주는지 확인합니다.
+    /// 올바른 URL이면 문제없음(null)을 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task ValidateUrl_ValidUrl_ReturnsNull()
@@ -225,7 +225,7 @@ public class CargoVideoIdSourceTests
     }
 
     /// <summary>
-    /// action, fields가 없거나 절대 URL이 아니면 사유를 돌려주는지 확인합니다.
+    /// action, fields가 없거나 절대 URL이 아니면 사유를 반환하는지 확인합니다.
     /// </summary>
     /// <param name="url">잘못된 URL.</param>
     [Test]
@@ -401,7 +401,7 @@ public class CargoVideoIdSourceTests
     }
 
     /// <summary>
-    /// 빈 페이지가 나올 때까지 읽고 ID를 돌려주는지 확인합니다.
+    /// 빈 페이지가 나올 때까지 읽고 ID를 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetTrackedVideoIdsAsync_SinglePageThenEmpty_ReturnsIds()
@@ -423,13 +423,13 @@ public class CargoVideoIdSourceTests
     }
 
     /// <summary>
-    /// 첫 페이지가 비면 빈 목록을 돌려주는지 확인합니다.
+    /// 첫 페이지가 비면 빈 목록을 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetTrackedVideoIdsAsync_EmptyFirstPage_ReturnsEmpty()
     {
         // Arrange
-        // 항상 빈 페이지를 돌려주게 합니다.
+        // 항상 빈 페이지를 반환하게 합니다.
         var mockHttp = new MockHttpMessageHandler();
         mockHttp.When("*").Respond("application/json", Page());
 
@@ -514,7 +514,7 @@ public class CargoVideoIdSourceTests
     public async Task GetTrackedVideoIdsAsync_ErrorOnSecondPage_Throws()
     {
         // Arrange
-        // 두 번째 페이지에서 오류를 돌려주게 합니다.
+        // 두 번째 페이지에서 오류를 반환하게 합니다.
         var mockHttp = new MockHttpMessageHandler();
         mockHttp.Expect("*").WithQueryString("offset", "0").Respond("application/json", Page("a", "b"));
         mockHttp.Expect("*").WithQueryString("offset", "2").Respond("application/json", PageWithError());
@@ -532,7 +532,7 @@ public class CargoVideoIdSourceTests
     public async Task GetTrackedVideoIdsAsync_HttpError_Throws()
     {
         // Arrange
-        // 500을 돌려주게 합니다.
+        // 500을 반환하게 합니다.
         var mockHttp = new MockHttpMessageHandler();
         mockHttp.When("*").Respond(HttpStatusCode.InternalServerError);
 

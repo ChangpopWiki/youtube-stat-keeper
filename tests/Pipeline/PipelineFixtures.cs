@@ -57,9 +57,9 @@ internal static class PipelineFixtures
         VideoCount: 1);
 
     /// <summary>
-    /// 주어진 ID를 돌려주는 영상 ID 소스 대역을 만듭니다.
+    /// 주어진 ID를 반환하는 영상 ID 소스 대역을 만듭니다.
     /// </summary>
-    /// <param name="ids">소스가 돌려줄 영상 ID.</param>
+    /// <param name="ids">소스가 반환할 영상 ID.</param>
     /// <returns>영상 ID 소스 대역.</returns>
     public static IVideoIdSource SourceOf(params IEnumerable<string> ids)
     {
@@ -69,7 +69,7 @@ internal static class PipelineFixtures
     }
 
     /// <summary>
-    /// 요청받은 영상과 채널을 모두 돌려주는 YouTube 클라이언트 대역을 만듭니다.
+    /// 요청받은 영상과 채널을 모두 반환하는 YouTube 클라이언트 대역을 만듭니다.
     /// </summary>
     /// <param name="channelOf">영상 ID로 채널 ID를 정하는 함수. 없으면 모두 ch1입니다.</param>
     /// <returns>YouTube 클라이언트 대역.</returns>

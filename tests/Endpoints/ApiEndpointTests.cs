@@ -16,7 +16,7 @@ public class ApiEndpointTests
     private static readonly VideoMetadata MinimalMetadata = new("Title", "c1", "Ch", null, 0);
 
     /// <summary>
-    /// GET 요청을 보내 상태 코드를 확인하고 응답 JSON을 돌려줍니다.
+    /// GET 요청을 보내 상태 코드를 확인하고 응답 JSON을 반환합니다.
     /// </summary>
     /// <param name="client">테스트 호스트 클라이언트.</param>
     /// <param name="url">요청 URL.</param>
@@ -90,7 +90,7 @@ public class ApiEndpointTests
         };
 
     /// <summary>
-    /// 영상 목록 응답에서 영상 ID를 순서대로 콤마로 이어 돌려줍니다.
+    /// 영상 목록 응답에서 영상 ID를 순서대로 콤마로 이어 반환합니다.
     /// </summary>
     /// <param name="list">영상 목록 응답.</param>
     /// <returns>콤마로 이은 영상 ID.</returns>
@@ -163,7 +163,7 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// 없는 영상이면 404를 돌려주는지 확인합니다.
+    /// 없는 영상이면 404를 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetVideo_Missing_Returns404()
@@ -401,7 +401,7 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// 채널과 추적 상태로 거르고, 없는 채널이면 빈 목록을 돌려주는지 확인합니다.
+    /// 채널과 추적 상태로 거르고, 없는 채널이면 빈 목록을 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetVideos_ChannelAndStatus_FiltersItemsAndTotal()
@@ -439,7 +439,7 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// ids로 요청하면 중복 없이 요청한 순서대로 돌려주고, 기록이 없거나 형식이 틀린 ID를 missing에 담는지 확인합니다.
+    /// ids로 요청하면 중복 없이 요청한 순서대로 반환하고, 기록이 없거나 형식이 틀린 ID를 missing에 담는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetVideos_Ids_ReturnsRequestedOrderAndMissing()
@@ -473,7 +473,7 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// ids는 중복을 뺀 수가 상한과 같으면 받고, 넘으면 400을 돌려주는지 확인합니다.
+    /// ids는 중복을 뺀 수가 상한과 같으면 받고, 넘으면 400을 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetVideos_IdsLimit_AcceptsMaxAndRejectsMore()
@@ -498,7 +498,7 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// 모르는 정렬 기준·상태이거나 ids를 다른 파라미터와 함께 쓰면 400을 돌려주는지 확인합니다.
+    /// 모르는 정렬 기준·상태이거나 ids를 다른 파라미터와 함께 쓰면 400을 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetVideos_InvalidParameters_Returns400WithParameterName()
@@ -536,7 +536,7 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// 통계를 run마다 수집 시각 오름차순으로 돌려주고, from/to를 run 시작 시각의 KST 날짜로 좁히는지 확인합니다.
+    /// 통계를 run마다 수집 시각 오름차순으로 반환하고, from/to를 run 시작 시각의 KST 날짜로 좁히는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetVideoHistory_FromTo_FiltersByKstStartAndOrdersAscending()
@@ -663,7 +663,7 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// 채널을 정렬 기준과 방향, 추적 상태, 페이지에 맞게 돌려주는지 확인합니다.
+    /// 채널을 정렬 기준과 방향, 추적 상태, 페이지에 맞게 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetChannels_SortStatusAndPaging_OrdersFiltersAndSlices()
@@ -720,7 +720,7 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// 수집 전에는 빈 채널 목록을, 모르는 정렬 기준·상태면 400을 돌려주는지 확인합니다.
+    /// 수집 전에는 빈 채널 목록을, 모르는 정렬 기준·상태면 400을 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetChannels_EmptyOrInvalidParameters_ReturnsEmptyOr400()
@@ -1041,7 +1041,7 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// 비교할 run이 둘이 안 되면 빈 순위를 돌려주는지 확인합니다.
+    /// 비교할 run이 둘이 안 되면 빈 순위를 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetViewGrowth_FewerThanTwoRuns_ReturnsEmptyRanking()
@@ -1089,7 +1089,7 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// limit를 범위 안으로 맞추고, 날짜 형식이 틀리면 400을 돌려주는지 확인합니다.
+    /// limit를 범위 안으로 맞추고, 날짜 형식이 틀리면 400을 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetViewGrowth_LimitAndInvalidDate_ClampsAndReturns400()
@@ -1265,7 +1265,7 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// 수집 전에는 빈 기록을, 기준이 잘못되면 400을 돌려주는지 확인합니다.
+    /// 수집 전에는 빈 기록을, 기준이 잘못되면 400을 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetMilestones_NoRunOrInvalidViews_ReturnsEmptyOr400()
@@ -1373,7 +1373,7 @@ public class ApiEndpointTests
     }
 
     /// <summary>
-    /// 범위가 뒤집혔거나, from이 없거나, 없는 run이면 400을 돌려주는지 확인합니다.
+    /// 범위가 뒤집혔거나, from이 없거나, 없는 run이면 400을 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task GetChanges_InvalidRange_Returns400()

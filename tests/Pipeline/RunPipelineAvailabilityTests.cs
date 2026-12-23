@@ -28,10 +28,10 @@ public class RunPipelineAvailabilityTests : IDisposable
         PipelineFixtures.CreateService(database.CreateContext(), source, youTube);
 
     /// <summary>
-    /// 요청과 관계없이 정해진 영상과 채널을 돌려주는 YouTube 클라이언트 대역을 만듭니다.
+    /// 요청과 관계없이 정해진 영상과 채널을 반환하는 YouTube 클라이언트 대역을 만듭니다.
     /// </summary>
-    /// <param name="videos">돌려줄 영상.</param>
-    /// <param name="channels">돌려줄 채널.</param>
+    /// <param name="videos">반환할 영상.</param>
+    /// <param name="channels">반환할 채널.</param>
     /// <returns>YouTube 클라이언트 대역.</returns>
     private static IYouTubeClient YouTubeReturning(List<VideoDto> videos, List<ChannelDto> channels)
     {
@@ -42,18 +42,18 @@ public class RunPipelineAvailabilityTests : IDisposable
     }
 
     /// <summary>
-    /// 영상 대역이 돌려줄 영상 목록을 바꿉니다.
+    /// 영상 대역이 반환할 영상 목록을 바꿉니다.
     /// </summary>
     /// <param name="youTube">YouTube 클라이언트 대역.</param>
-    /// <param name="videos">새로 돌려줄 영상.</param>
+    /// <param name="videos">새로 반환할 영상.</param>
     private static void ReturnVideos(IYouTubeClient youTube, List<VideoDto> videos) =>
         youTube.GetVideosAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(videos);
 
     /// <summary>
-    /// 소스 대역이 돌려줄 ID 목록을 바꿉니다.
+    /// 소스 대역이 반환할 ID 목록을 바꿉니다.
     /// </summary>
     /// <param name="source">영상 ID 소스 대역.</param>
-    /// <param name="ids">새로 돌려줄 ID.</param>
+    /// <param name="ids">새로 반환할 ID.</param>
     private static void ReturnIds(IVideoIdSource source, params List<string> ids) =>
         source.GetTrackedVideoIdsAsync(Arg.Any<CancellationToken>()).Returns(ids);
 
@@ -104,7 +104,7 @@ public class RunPipelineAvailabilityTests : IDisposable
     public async Task RunAsync_ChannelReferencedButNotReturned_MarksChannelUnavailable()
     {
         // Arrange
-        // 기존 채널 ch1과, ch1을 참조하지만 채널은 돌려주지 않는 API를 준비합니다.
+        // 기존 채널 ch1과, ch1을 참조하지만 채널은 반환하지 않는 API를 준비합니다.
         await SeedAvailableChannelAsync();
         IYouTubeClient youTube = YouTubeReturning([Video("vid00000001", "ch1")], []);
 
@@ -126,7 +126,7 @@ public class RunPipelineAvailabilityTests : IDisposable
     public async Task RunAsync_ChannelReturnedAgain_RestoresAvailability()
     {
         // Arrange
-        // ch1을 돌려주지 않는 API로 한 번 수집해 이용 불가로 만듭니다.
+        // ch1을 반환하지 않는 API로 한 번 수집해 이용 불가로 만듭니다.
         await SeedAvailableChannelAsync();
         IVideoIdSource source = SourceOf("vid00000001");
         IYouTubeClient youTube = YouTubeReturning([Video("vid00000001", "ch1")], []);
@@ -136,7 +136,7 @@ public class RunPipelineAvailabilityTests : IDisposable
             afterMissing = await dbContext.Channels.FindAsync(["ch1"]);
 
         // Act
-        // ch1을 다시 돌려주게 하고 수집합니다.
+        // ch1을 다시 반환하게 하고 수집합니다.
         youTube.GetChannelsAsync(Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns([Channel("ch1")]);
         await CreateService(source, youTube).RunAsync(RunTrigger.Manual);
@@ -155,7 +155,7 @@ public class RunPipelineAvailabilityTests : IDisposable
     public async Task RunAsync_FirstRun_CreatesAvailableStatusHistoryOnce()
     {
         // Arrange
-        // 빈 스키마와 영상 하나, 채널 하나를 돌려주는 API를 준비합니다.
+        // 빈 스키마와 영상 하나, 채널 하나를 반환하는 API를 준비합니다.
         await database.MigrateAsync();
         IVideoIdSource source = SourceOf("vid00000001");
         IYouTubeClient youTube = YouTubeReturning([Video("vid00000001", "ch1")], [Channel("ch1")]);
@@ -314,7 +314,7 @@ public class RunPipelineAvailabilityTests : IDisposable
     public async Task RunAsync_StatusColumns_StoredAsString()
     {
         // Arrange
-        // 영상 하나, 채널 하나를 돌려주는 API를 준비합니다.
+        // 영상 하나, 채널 하나를 반환하는 API를 준비합니다.
         await database.MigrateAsync();
         IYouTubeClient youTube = YouTubeReturning([Video("vid00000001", "ch1")], [Channel("ch1")]);
 

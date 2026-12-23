@@ -29,7 +29,7 @@ public static class VideoEndpoints
     }
 
     /// <summary>
-    /// GET /videos 요청을 처리하며, 조건에 맞는 영상이나 ids로 지정한 영상의 요약을 돌려줍니다.
+    /// GET /videos 요청을 처리하며, 조건에 맞는 영상이나 ids로 지정한 영상의 요약을 반환합니다.
     /// </summary>
     /// <param name="query">목록 조건.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
@@ -89,7 +89,7 @@ public static class VideoEndpoints
         if (query is not { ChannelId: null, Status: null, Sort: null, Limit: null, Offset: null })
             return ListRequest.Invalid("ids", "ids는 다른 파라미터와 함께 쓸 수 없습니다.");
 
-        // 중복을 뺀 ID를 요청한 순서대로 모읍니다. 상한을 넘으면 일부만 돌려주지 않고 멈춥니다.
+        // 중복을 뺀 ID를 요청한 순서대로 모읍니다. 상한을 넘으면 일부만 반환하지 않고 멈춥니다.
         List<string> ids = (query.Ids ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.Ordinal)
@@ -109,7 +109,7 @@ public static class VideoEndpoints
     }
 
     /// <summary>
-    /// GET /videos/{videoId} 요청을 처리하며, 영상의 최신 정보를 돌려줍니다.
+    /// GET /videos/{videoId} 요청을 처리하며, 영상의 최신 정보를 반환합니다.
     /// </summary>
     /// <param name="videoId">영상 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
@@ -127,7 +127,7 @@ public static class VideoEndpoints
     }
 
     /// <summary>
-    /// GET /videos/{videoId}/history 요청을 처리하며, run마다 남은 통계를 수집 시각 오름차순으로 돌려줍니다.
+    /// GET /videos/{videoId}/history 요청을 처리하며, run마다 남은 통계를 수집 시각 오름차순으로 반환합니다.
     /// </summary>
     /// <param name="videoId">영상 ID.</param>
     /// <param name="from">시작 날짜(KST, 포함). 없으면 처음부터.</param>
@@ -155,7 +155,7 @@ public static class VideoEndpoints
     }
 
     /// <summary>
-    /// GET /videos/{videoId}/metadata-history 요청을 처리하며, 메타데이터 이력을 최신순으로 돌려줍니다.
+    /// GET /videos/{videoId}/metadata-history 요청을 처리하며, 메타데이터 이력을 최신순으로 반환합니다.
     /// </summary>
     /// <param name="videoId">영상 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
@@ -179,7 +179,7 @@ public static class VideoEndpoints
     }
 
     /// <summary>
-    /// GET /videos/{videoId}/status-history 요청을 처리하며, 상태 이력을 최신순으로 돌려줍니다.
+    /// GET /videos/{videoId}/status-history 요청을 처리하며, 상태 이력을 최신순으로 반환합니다.
     /// </summary>
     /// <param name="videoId">영상 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
@@ -210,7 +210,7 @@ public static class VideoEndpoints
 /// <param name="ChannelId">이 채널이 올린 영상만 남깁니다. 없으면 모든 채널.</param>
 /// <param name="Status">이 추적 상태인 영상만 남깁니다. 없으면 모든 상태.</param>
 /// <param name="Sort">정렬 기준. 앞에 -가 붙으면 내림차순이고, 없으면 <see cref="VideoSort.Default"/>입니다.</param>
-/// <param name="Limit">돌려줄 영상 수. 1에서 <see cref="ListRequest.MaxLimit"/> 사이로 맞춥니다.</param>
+/// <param name="Limit">조회할 영상 수. 1에서 <see cref="ListRequest.MaxLimit"/> 사이로 맞춥니다.</param>
 /// <param name="Offset">건너뛸 영상 수. 음수면 0으로 맞춥니다.</param>
 public sealed record VideoListQuery(
     string? Ids,

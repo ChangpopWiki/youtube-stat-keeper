@@ -151,7 +151,7 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 - 영상 목록의 `sort`는 `viewCount`, `likeCount`, `commentCount`, `publishedAt`, `statusSince` 중 하나, 채널 목록의 `sort`는 `viewCount`, `subscriberCount`, `videoCount`, `trackedVideoCount` 중 하나. 앞에 `-`를 붙이면 내림차순 (기본 `-viewCount`). 값이 없는 항목은 항상 맨 뒤.
 - 영상·채널 목록의 `limit`는 기본 50, 최대 100. `total`은 페이지로 나누기 전의 수.
 - 영상·채널 목록은 기본으로 모든 추적 상태를 담으므로, 순위처럼 지금 볼 수 있는 대상만 필요하면 `status=Available`로 거른다.
-- `ids`는 다른 파라미터와 함께 쓸 수 없다. 영상은 요청한 순서대로 돌려주고, 기록이 없거나 형식이 틀린 ID는 `missing`에 담는다.
+- `ids`는 다른 파라미터와 함께 쓸 수 없다. 영상은 요청한 순서대로 반환하고, 기록이 없거나 형식이 틀린 ID는 `missing`에 담는다.
 - 영상·채널 목록의 `runId`, `collectedAt`은 마지막으로 성공한 run. `Available`이 아닌 대상의 통계는 마지막으로 조회된 때의 값이다.
 - 영상의 `statusSince`는 지금 추적 상태를 처음 기록한 run의 시작 시각. `Unavailable`이면 그 run과 바로 앞 run 사이에 볼 수 없게 된 것이다. 최근에 볼 수 없게 된 영상은 `status=Unavailable&sort=-statusSince`로 찾는다.
 - 채널의 `viewCount`, `videoCount`는 채널 전체의 값이고, `trackedVideoCount`는 그 채널이 올린 영상 가운데 소스에 있는 영상 수. 일부공개 영상만 올린 채널은 `viewCount`가 0일 수 있다.

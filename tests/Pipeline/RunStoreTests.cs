@@ -372,7 +372,7 @@ public class RunStoreTests : IDisposable
     }
 
     /// <summary>
-    /// 성공한 run이 없으면 마지막 성공 run으로 null을 돌려주는지 확인합니다.
+    /// 성공한 run이 없으면 마지막 성공 run으로 null을 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task FindLastSucceededAsync_NoSucceededRun_ReturnsNull()
@@ -393,7 +393,7 @@ public class RunStoreTests : IDisposable
     }
 
     /// <summary>
-    /// 시각 이후 조회가 그 시각부터 시작한 run과, 그 전에 시작해 아직 실행 중인 run만 돌려주는지 확인합니다.
+    /// 시각 이후 조회가 그 시각부터 시작한 run과, 그 전에 시작해 아직 실행 중인 run만 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task ListStartedSinceOrRunningAsync_RunsAroundSince_ReturnsLaterAndRunningRuns()

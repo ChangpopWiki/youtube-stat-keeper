@@ -56,7 +56,7 @@ run 하나는 Fetch → Guard → Apply 순서로 진행합니다(`RunPipeline`)
 |---|---|---|
 | Fetch | `Fetcher` | 소스와 YouTube API에서 데이터를 가져오는 단계입니다. 네트워크만 쓰고 DB에는 쓰지 않습니다. |
 | 수집 결과 | `FetchResult` | Fetch 단계가 메모리에 모은 소스 ID와 영상·채널 DTO입니다. |
-| Guard(소스 이상 가드) | `SourceGuard.FindAbortReason` | 소스 ID 수나 API가 반환한 영상 수가 직전 성공 run보다 크게 줄었으면 run을 중단(Aborted)하는 검사입니다. 중단 사유를 돌려주고, 문제가 없으면 null을 돌려줍니다. |
+| Guard(소스 이상 가드) | `SourceGuard.FindAbortReason` | 소스 ID 수나 API가 반환한 영상 수가 직전 성공 run보다 크게 줄었으면 run을 중단(Aborted)하는 검사입니다. 중단 사유를 반환하고, 문제가 없으면 null을 반환합니다. |
 | 축소 하한 | 설정 `Collection:SourceShrinkThreshold` | 직전 성공 run 대비 허용하는 최소 비율입니다. 이보다 적으면 가드에 걸립니다. |
 | 가드 우회 | `--allow-shrink` | 추적 목록을 의도적으로 크게 줄였을 때 가드를 한 번 건너뜁니다. |
 | Apply | `Applier` | 수집 결과를 DB에 반영하는 단계입니다. DB만 쓰고 네트워크는 쓰지 않으며, 트랜잭션 하나로 처리합니다. |

@@ -9,12 +9,12 @@ namespace YoutubeStatKeeper.Service.Endpoints;
 internal static class ListRequest
 {
     /// <summary>
-    /// 목록 요청에 limit가 없을 때 돌려줄 항목 수입니다.
+    /// 목록 요청에 limit가 없을 때 조회할 항목 수입니다.
     /// </summary>
     public const int DefaultLimit = 50;
 
     /// <summary>
-    /// 목록 요청 하나로 돌려줄 수 있는 항목 수입니다.
+    /// 목록 요청 하나로 조회할 수 있는 항목 수입니다.
     /// </summary>
     public const int MaxLimit = 100;
 
@@ -37,7 +37,7 @@ internal static class ListRequest
     /// </summary>
     /// <typeparam name="T">항목의 타입.</typeparam>
     /// <param name="sorted">정렬한 항목.</param>
-    /// <param name="limit">돌려줄 항목 수. 없으면 <see cref="DefaultLimit"/>입니다.</param>
+    /// <param name="limit">조회할 항목 수. 없으면 <see cref="DefaultLimit"/>입니다.</param>
     /// <param name="offset">건너뛸 항목 수. 없으면 0입니다.</param>
     /// <returns>한 페이지의 항목.</returns>
     public static IQueryable<T> Page<T>(this IQueryable<T> sorted, int? limit, int? offset) => sorted

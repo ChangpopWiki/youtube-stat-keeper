@@ -21,7 +21,7 @@ public static class ViewGrowthEndpoints
     internal const int MaxDays = 3650;
 
     /// <summary>
-    /// 요청에 limit가 없을 때 돌려줄 영상 수입니다.
+    /// 요청에 limit가 없을 때 조회할 영상 수입니다.
     /// </summary>
     internal const int DefaultLimit = 10;
 
@@ -37,11 +37,11 @@ public static class ViewGrowthEndpoints
     public static void MapViewGrowthEndpoints(this WebApplication app) => app.MapGet("/view-growth", GetViewGrowthAsync);
 
     /// <summary>
-    /// GET /view-growth 요청을 처리하며, 조회수가 늘어난 영상을 증가량 내림차순으로 돌려줍니다.
+    /// GET /view-growth 요청을 처리하며, 조회수가 늘어난 영상을 증가량 내림차순으로 반환합니다.
     /// </summary>
     /// <param name="days">며칠 동안의 증가량인지. 1에서 <see cref="MaxDays"/> 사이로 맞춥니다.</param>
     /// <param name="to">끝 날짜(KST, 포함). 없으면 마지막 성공 run이 시작한 날짜.</param>
-    /// <param name="limit">돌려줄 영상 수. 1에서 <see cref="MaxLimit"/> 사이로 맞춥니다.</param>
+    /// <param name="limit">조회할 영상 수. 1에서 <see cref="MaxLimit"/> 사이로 맞춥니다.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="cancellationToken">요청 취소 토큰.</param>
     /// <returns>조회수 증가 순위. 비교할 run이 둘이 안 되면 빈 순위.</returns>

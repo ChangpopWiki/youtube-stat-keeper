@@ -15,7 +15,7 @@ public class RetryPolicyTests
     private static RetryPolicy CreateRetryPolicy() => new(TimeProvider.System, NullLogger<RetryPolicy>.Instance);
 
     /// <summary>
-    /// 첫 시도에 성공하면 그 결과를 돌려주는지 확인합니다.
+    /// 첫 시도에 성공하면 그 결과를 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task ExecuteAsync_FirstTrySucceeds_ReturnsResult()
@@ -34,7 +34,7 @@ public class RetryPolicyTests
     }
 
     /// <summary>
-    /// 실패하다가 성공하면 다시 시도해 결과를 돌려주는지 확인합니다.
+    /// 실패하다가 성공하면 다시 시도해 결과를 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task ExecuteAsync_FailsThenSucceeds_RetriesAndReturnsResult()

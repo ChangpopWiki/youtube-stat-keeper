@@ -80,7 +80,7 @@ public static class AppStartup
     }
 
     /// <summary>
-    /// 수동 수집을 한 번 실행하고 프로세스 종료 코드를 돌려줍니다.
+    /// 수동 수집을 한 번 실행하고 프로세스 종료 코드를 반환합니다.
     /// </summary>
     /// <param name="runPipeline">수집 파이프라인.</param>
     /// <param name="allowShrink">True면 소스 이상 가드를 우회하고, false면 가드를 적용합니다.</param>

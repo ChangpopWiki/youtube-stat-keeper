@@ -7,7 +7,7 @@ using YoutubeStatKeeper.Service.Pipeline;
 namespace YoutubeStatKeeper.Service.Endpoints;
 
 /// <summary>
-/// 조회수가 기준을 넘은 영상과 넘은 시기를 돌려주는 API입니다.
+/// 조회수가 기준을 넘은 영상과 넘은 시기를 조회하는 API입니다.
 /// </summary>
 public static class MilestoneEndpoints
 {
@@ -23,10 +23,10 @@ public static class MilestoneEndpoints
     public static void MapMilestoneEndpoints(this WebApplication app) => app.MapGet("/milestones", GetMilestonesAsync);
 
     /// <summary>
-    /// GET /milestones 요청을 처리하며, 조회수가 기준 이상인 영상을 최근에 넘은 순서로 돌려줍니다.
+    /// GET /milestones 요청을 처리하며, 조회수가 기준 이상인 영상을 최근에 넘은 순서로 반환합니다.
     /// </summary>
     /// <param name="views">기준 조회수. 1 이상이어야 하고, 없으면 <see cref="DefaultViews"/>입니다.</param>
-    /// <param name="limit">돌려줄 영상 수. 1에서 <see cref="ListRequest.MaxLimit"/> 사이로 맞춥니다.</param>
+    /// <param name="limit">조회할 영상 수. 1에서 <see cref="ListRequest.MaxLimit"/> 사이로 맞춥니다.</param>
     /// <param name="offset">건너뛸 영상 수. 음수면 0으로 맞춥니다.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="runStore">마지막 성공 run을 읽을 run 저장소.</param>

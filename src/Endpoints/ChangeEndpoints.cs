@@ -17,7 +17,7 @@ public static class ChangeEndpoints
     public static void MapChangeEndpoints(this WebApplication app) => app.MapGet("/changes", GetChangesAsync);
 
     /// <summary>
-    /// GET /changes 요청을 처리하며, from 초과 to 이하의 run이 남긴 변경을 대상별 시간순으로 돌려줍니다.
+    /// GET /changes 요청을 처리하며, from 초과 to 이하의 run이 남긴 변경을 대상별 시간순으로 반환합니다.
     /// </summary>
     /// <param name="from">범위의 시작 run ID. 이 run이 남긴 변경은 담지 않습니다.</param>
     /// <param name="to">범위의 끝 run ID. 없으면 마지막 run.</param>

@@ -49,7 +49,7 @@ public class YouTubeClient : IYouTubeClient, IDisposable
         request.Id = string.Join(",", ids);
         VideoListResponse response = await request.ExecuteAsync(cancellationToken);
 
-        // 항목이 없으면 빈 목록을 돌려줍니다.
+        // 항목이 없으면 빈 목록을 반환합니다.
         if (response.Items is null)
             return [];
 
@@ -94,7 +94,7 @@ public class YouTubeClient : IYouTubeClient, IDisposable
         request.Id = string.Join(",", ids);
         ChannelListResponse response = await request.ExecuteAsync(cancellationToken);
 
-        // 항목이 없으면 빈 목록을 돌려줍니다.
+        // 항목이 없으면 빈 목록을 반환합니다.
         if (response.Items is null)
             return [];
 
@@ -114,7 +114,7 @@ public class YouTubeClient : IYouTubeClient, IDisposable
     }
 
     /// <summary>
-    /// 영상의 게시 시각을 UTC로 읽습니다. 형식이 어긋나면 null을 돌려줍니다.
+    /// 영상의 게시 시각을 UTC로 읽습니다. 형식이 어긋나면 null을 반환합니다.
     /// </summary>
     /// <param name="snippet">영상 snippet 파트.</param>
     /// <returns>게시한 UTC 시각.</returns>
@@ -122,7 +122,7 @@ public class YouTubeClient : IYouTubeClient, IDisposable
         SafeGetUtc(() => snippet?.PublishedAtDateTimeOffset);
 
     /// <summary>
-    /// 채널을 만든 시각을 UTC로 읽습니다. 형식이 어긋나면 null을 돌려줍니다.
+    /// 채널을 만든 시각을 UTC로 읽습니다. 형식이 어긋나면 null을 반환합니다.
     /// </summary>
     /// <param name="snippet">채널 snippet 파트.</param>
     /// <returns>채널을 만든 UTC 시각.</returns>
@@ -131,7 +131,7 @@ public class YouTubeClient : IYouTubeClient, IDisposable
 
     /// <summary>
     /// 라이브러리의 *DateTimeOffset 접근자로 시각을 읽어 UTC로 바꿉니다.
-    /// 이 접근자는 원본 문자열 형식이 어긋나면 예외를 던지므로, 그때는 null을 돌려줍니다.
+    /// 이 접근자는 원본 문자열 형식이 어긋나면 예외를 던지므로, 그때는 null을 반환합니다.
     /// </summary>
     /// <param name="getter">시각을 읽는 접근자 호출.</param>
     /// <returns>UTC 시각.</returns>
@@ -148,11 +148,11 @@ public class YouTubeClient : IYouTubeClient, IDisposable
     /// <returns>영상 길이(초). 값이 없거나 해석할 수 없으면 0.</returns>
     internal static int ParseDuration(string? iso8601Duration)
     {
-        // 값이 없으면 길이를 알 수 없으므로 0을 돌려줍니다.
+        // 값이 없으면 길이를 알 수 없으므로 0을 반환합니다.
         if (string.IsNullOrEmpty(iso8601Duration))
             return 0;
 
-        // 해석하고, 형식이 어긋나면 0을 돌려줍니다.
+        // 해석하고, 형식이 어긋나면 0을 반환합니다.
         try
         {
             TimeSpan timeSpan = XmlConvert.ToTimeSpan(iso8601Duration);

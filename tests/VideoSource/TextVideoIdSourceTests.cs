@@ -33,7 +33,7 @@ public class TextVideoIdSourceTests
     }
 
     /// <summary>
-    /// 빈 문자열이면 빈 목록을 돌려주는지 확인합니다.
+    /// 빈 문자열이면 빈 목록을 반환하는지 확인합니다.
     /// </summary>
     [Test]
     public async Task ParsePlainText_EmptyString_ReturnsEmpty()

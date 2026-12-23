@@ -29,11 +29,11 @@ public static class ChannelEndpoints
     }
 
     /// <summary>
-    /// GET /channels 요청을 처리하며, 조건에 맞는 채널의 요약을 돌려줍니다.
+    /// GET /channels 요청을 처리하며, 조건에 맞는 채널의 요약을 반환합니다.
     /// </summary>
     /// <param name="status">이 추적 상태인 채널만 남깁니다. 없으면 모든 상태.</param>
     /// <param name="sort">정렬 기준. 앞에 -가 붙으면 내림차순이고, 없으면 <see cref="ChannelSort.Default"/>입니다.</param>
-    /// <param name="limit">돌려줄 채널 수. 1에서 <see cref="ListRequest.MaxLimit"/> 사이로 맞춥니다.</param>
+    /// <param name="limit">조회할 채널 수. 1에서 <see cref="ListRequest.MaxLimit"/> 사이로 맞춥니다.</param>
     /// <param name="offset">건너뛸 채널 수. 음수면 0으로 맞춥니다.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
     /// <param name="runStore">마지막 성공 run을 읽을 run 저장소.</param>
@@ -75,7 +75,7 @@ public static class ChannelEndpoints
     }
 
     /// <summary>
-    /// GET /channels/{channelId} 요청을 처리하며, 채널의 최신 정보를 돌려줍니다.
+    /// GET /channels/{channelId} 요청을 처리하며, 채널의 최신 정보를 반환합니다.
     /// </summary>
     /// <param name="channelId">채널 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
@@ -91,7 +91,7 @@ public static class ChannelEndpoints
     }
 
     /// <summary>
-    /// GET /channels/{channelId}/history 요청을 처리하며, run마다 남은 통계를 수집 시각 오름차순으로 돌려줍니다.
+    /// GET /channels/{channelId}/history 요청을 처리하며, run마다 남은 통계를 수집 시각 오름차순으로 반환합니다.
     /// </summary>
     /// <param name="channelId">채널 ID.</param>
     /// <param name="from">시작 날짜(KST, 포함). 없으면 처음부터.</param>
@@ -119,7 +119,7 @@ public static class ChannelEndpoints
     }
 
     /// <summary>
-    /// GET /channels/{channelId}/metadata-history 요청을 처리하며, 메타데이터 이력을 최신순으로 돌려줍니다.
+    /// GET /channels/{channelId}/metadata-history 요청을 처리하며, 메타데이터 이력을 최신순으로 반환합니다.
     /// </summary>
     /// <param name="channelId">채널 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
@@ -143,7 +143,7 @@ public static class ChannelEndpoints
     }
 
     /// <summary>
-    /// GET /channels/{channelId}/status-history 요청을 처리하며, 상태 이력을 최신순으로 돌려줍니다.
+    /// GET /channels/{channelId}/status-history 요청을 처리하며, 상태 이력을 최신순으로 반환합니다.
     /// </summary>
     /// <param name="channelId">채널 ID.</param>
     /// <param name="dbContext">DB 컨텍스트.</param>
