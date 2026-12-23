@@ -678,6 +678,233 @@ public class ApiEndpointTests
     }
 
     /// <summary>
+    /// 조회수 증가 순위가 비교할 run을 고르고, 비교할 수 있는 영상만 증가량 순으로 내보내는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetViewGrowth_Default_RanksComparableVideosByGrowth()
+    {
+        // Arrange
+        // 끝 run의 7일 전 날짜에 성공 run 둘과 실패 run을, 다음 날 자정 직후에 성공 run을 넣습니다.
+        DateTime[] startedAtKst =
+        [
+            new(2026, 12, 8, 9, 0, 0),
+            new(2026, 12, 8, 23, 30, 0),
+            new(2026, 12, 8, 23, 50, 0),
+            new(2026, 12, 9, 0, 30, 0),
+            new(2026, 12, 15, 9, 0, 0),
+        ];
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            foreach (DateTime kst in startedAtKst)
+                dbContext.Runs.Add(NewRun(
+                    KstDate.KstToUtc(kst), kst.Minute == 50 ? RunStatus.Failed : RunStatus.Succeeded));
+
+            // 영상마다 시작 run(2)과 끝 run(5)의 통계를 넣습니다. 앞뒤 run의 통계는 순위에 쓰이면 안 됩니다.
+            void Add(string videoId, long?[] from, long?[] to, DateTime? publishedAt = null)
+            {
+                dbContext.Videos.Add(new Video
+                {
+                    VideoId = videoId,
+                    Metadata = MinimalMetadata with
+                    {
+                        PublishedAt = publishedAt ?? Published,
+                        DurationSeconds = 141,
+                        PrivacyStatus = "public",
+                    },
+                    UpdatedAt = DateTime.UtcNow,
+                });
+                foreach (long? views in from)
+                    dbContext.VideoStatsHistories.Add(new VideoStatsHistory { VideoId = videoId, RunId = 2, ViewCount = views });
+                foreach (long? views in to)
+                    dbContext.VideoStatsHistories.Add(new VideoStatsHistory { VideoId = videoId, RunId = 5, ViewCount = views });
+            }
+
+            Add("b", [100], [150]);
+            Add("a", [100], [150]);
+            Add("top", [200], [290]);
+            Add("down", [50], [40]);
+            Add("new", [], [70], KstDate.KstToUtc(new DateTime(2026, 12, 10)));
+            Add("late", [], [999]);
+            Add("hidden", [5], [null]);
+            Add("gone", [10], []);
+            dbContext.VideoStatsHistories.Add(new VideoStatsHistory { VideoId = "a", RunId = 1, ViewCount = 1 });
+            dbContext.VideoStatsHistories.Add(new VideoStatsHistory { VideoId = "a", RunId = 4, ViewCount = 149 });
+            return Task.CompletedTask;
+        });
+
+        // Act
+        // 조건 없이 순위를 요청합니다.
+        JsonElement json = await GetJsonAsync(factory.CreateClient(), "/view-growth");
+
+        // Assert
+        // 7일 전 날짜의 마지막 성공 run과 비교하고, 새로 게시한 영상은 0부터 세며, 비교할 수 없는 영상은 빼야 합니다.
+        await Assert.That(json.GetProperty("from").GetProperty("runId").GetInt32()).IsEqualTo(2);
+        await Assert.That(json.GetProperty("from").GetProperty("collectedAt").GetString()).IsEqualTo("2026-12-08T14:30:00Z");
+        await Assert.That(json.GetProperty("to").GetProperty("runId").GetInt32()).IsEqualTo(5);
+        await Assert.That(string.Join(",", json.GetProperty("items").EnumerateArray()
+                .Select(e => $"{e.GetProperty("videoId").GetString()}:{e.GetProperty("growth").GetInt64()}")))
+            .IsEqualTo("top:90,new:70,a:50,b:50,down:-10");
+        await Assert.That(json.GetProperty("total").GetInt32()).IsEqualTo(5);
+        await Assert.That(json.GetProperty("excluded").GetInt32()).IsEqualTo(2);
+
+        // 항목은 계약 필드만 담고, 새로 게시한 영상의 시작 조회수는 0이어야 합니다.
+        JsonElement item = json.GetProperty("items")[1];
+        await Assert.That(string.Join(",", item.EnumerateObject().Select(p => p.Name))).IsEqualTo(
+            "videoId,title,channelId,channelTitle,publishedAt,durationSeconds,privacyStatus,status,fromViewCount,toViewCount,growth");
+        await Assert.That(item.GetProperty("publishedAt").GetString()).IsEqualTo("2026-12-09T15:00:00Z");
+        await Assert.That(item.GetProperty("durationSeconds").GetInt32()).IsEqualTo(141);
+        await Assert.That(item.GetProperty("status").GetString()).IsEqualTo("Available");
+        await Assert.That(item.GetProperty("fromViewCount").GetInt64()).IsEqualTo(0L);
+        await Assert.That(item.GetProperty("toViewCount").GetInt64()).IsEqualTo(70L);
+    }
+
+    /// <summary>
+    /// days와 to로 비교할 run을 날짜 기준으로 고르고, 오래된 run이 없으면 첫 run을 쓰는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetViewGrowth_DaysAndTo_PicksLastRunUpToEachDate()
+    {
+        // Arrange
+        // KST 12월 1일, 8일, 9일(자정 직후), 15일에 수집한 영상을 넣습니다.
+        DateTime[] startedAtKst =
+        [
+            new(2026, 12, 1, 9, 0, 0),
+            new(2026, 12, 8, 23, 30, 0),
+            new(2026, 12, 9, 0, 30, 0),
+            new(2026, 12, 15, 9, 0, 0),
+        ];
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            foreach (DateTime kst in startedAtKst)
+                dbContext.Runs.Add(NewRun(KstDate.KstToUtc(kst)));
+            dbContext.Videos.Add(NewVideo("v1"));
+            for (int runId = 1; runId <= startedAtKst.Length; runId++)
+                dbContext.VideoStatsHistories.Add(
+                    new VideoStatsHistory { VideoId = "v1", RunId = runId, ViewCount = runId * runId });
+            return Task.CompletedTask;
+        });
+        HttpClient client = factory.CreateClient();
+
+        // 요청과, 비교해야 할 시작·끝 run을 짝짓습니다.
+        (string Query, int From, int To)[] cases =
+        [
+            ("", 2, 4),
+            ("?days=6", 3, 4),
+            ("?days=14", 1, 4),
+            ("?days=100", 1, 4),
+            ("?days=0", 3, 4),
+            ("?days=2147483647", 1, 4),
+            ("?days=1&to=2026-12-09", 2, 3),
+            ("?to=2026-12-14", 1, 3),
+            ("?days=20&to=2026-12-20", 1, 4),
+        ];
+
+        foreach ((string query, int from, int to) in cases)
+        {
+            // Act
+            // 순위를 요청합니다.
+            JsonElement json = await GetJsonAsync(client, $"/view-growth{query}");
+
+            // Assert
+            // 고른 run과 그 사이의 증가량이 맞아야 합니다.
+            await Assert.That(json.GetProperty("from").GetProperty("runId").GetInt32()).IsEqualTo(from);
+            await Assert.That(json.GetProperty("to").GetProperty("runId").GetInt32()).IsEqualTo(to);
+            await Assert.That(json.GetProperty("items")[0].GetProperty("growth").GetInt64())
+                .IsEqualTo((long)(to * to) - (from * from));
+        }
+    }
+
+    /// <summary>
+    /// 비교할 run이 둘이 안 되면 빈 순위를 돌려주는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetViewGrowth_FewerThanTwoRuns_ReturnsEmptyRanking()
+    {
+        // Arrange
+        // 빈 DB와, 성공 run이 하나뿐인 DB를 준비합니다.
+        await using var emptyFactory = new ApiFactory();
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            dbContext.Runs.Add(NewRun(KstDate.KstToUtc(new DateTime(2026, 12, 8, 9, 0, 0))));
+            dbContext.Videos.Add(NewVideo("v1"));
+            dbContext.VideoStatsHistories.Add(new VideoStatsHistory { VideoId = "v1", RunId = 1, ViewCount = 10 });
+            return Task.CompletedTask;
+        });
+        HttpClient client = factory.CreateClient();
+
+        // Act
+        // 수집 전, 첫 run 전 날짜, run 하나, 끝 날짜가 가장 늦은 경우를 요청합니다.
+        JsonElement noRun = await GetJsonAsync(emptyFactory.CreateClient(), "/view-growth");
+        JsonElement beforeFirst = await GetJsonAsync(client, "/view-growth?to=2026-12-07");
+        JsonElement singleRun = await GetJsonAsync(client, "/view-growth");
+        JsonElement farFuture = await GetJsonAsync(client, "/view-growth?to=9999-12-31");
+
+        // Assert
+        // run이 없으면 시작과 끝이 null이고, 하나뿐이면 둘이 같으며, 모두 순위가 비어야 합니다.
+        foreach (JsonElement json in new[] { noRun, beforeFirst })
+        {
+            await Assert.That(json.GetProperty("from").ValueKind).IsEqualTo(JsonValueKind.Null);
+            await Assert.That(json.GetProperty("to").ValueKind).IsEqualTo(JsonValueKind.Null);
+        }
+
+        foreach (JsonElement json in new[] { singleRun, farFuture })
+        {
+            await Assert.That(json.GetProperty("from").GetProperty("runId").GetInt32()).IsEqualTo(1);
+            await Assert.That(json.GetProperty("to").GetProperty("runId").GetInt32()).IsEqualTo(1);
+        }
+
+        foreach (JsonElement json in new[] { noRun, beforeFirst, singleRun, farFuture })
+        {
+            await Assert.That(json.GetProperty("total").GetInt32()).IsEqualTo(0);
+            await Assert.That(json.GetProperty("excluded").GetInt32()).IsEqualTo(0);
+            await Assert.That(json.GetProperty("items").GetArrayLength()).IsEqualTo(0);
+        }
+    }
+
+    /// <summary>
+    /// limit를 범위 안으로 맞추고, 날짜 형식이 틀리면 400을 돌려주는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetViewGrowth_LimitAndInvalidDate_ClampsAndReturns400()
+    {
+        // Arrange
+        // 증가량이 모두 다른 영상을 상한보다 많이 넣습니다.
+        await using var factory = new ApiFactory();
+        await factory.SeedAsync(dbContext =>
+        {
+            dbContext.Runs.Add(NewRun(Published));
+            dbContext.Runs.Add(NewRun(Published.AddDays(7)));
+            for (int i = 0; i < 120; i++)
+            {
+                dbContext.Videos.Add(NewVideo($"v{i:000}"));
+                dbContext.VideoStatsHistories.Add(new VideoStatsHistory { VideoId = $"v{i:000}", RunId = 1, ViewCount = 0 });
+                dbContext.VideoStatsHistories.Add(new VideoStatsHistory { VideoId = $"v{i:000}", RunId = 2, ViewCount = 1000 - i });
+            }
+
+            return Task.CompletedTask;
+        });
+        HttpClient client = factory.CreateClient();
+
+        // Act
+        // 기본값, 범위를 벗어난 limit, 틀린 날짜를 요청합니다.
+        JsonElement defaults = await GetJsonAsync(client, "/view-growth");
+        JsonElement tooMany = await GetJsonAsync(client, "/view-growth?limit=1000");
+        JsonElement tooSmall = await GetJsonAsync(client, "/view-growth?limit=0");
+        using HttpResponseMessage invalidDate = await client.GetAsync("/view-growth?to=2026-13-01");
+
+        // Assert
+        // limit는 1~100으로 맞추고, total은 자르기 전의 수이며, 틀린 날짜는 400이어야 합니다.
+        await Assert.That(defaults.GetProperty("items").GetArrayLength()).IsEqualTo(10);
+        await Assert.That(defaults.GetProperty("total").GetInt32()).IsEqualTo(120);
+        await Assert.That(tooMany.GetProperty("items").GetArrayLength()).IsEqualTo(100);
+        await Assert.That(VideoIdsOf(tooSmall)).IsEqualTo("v000");
+        await Assert.That(invalidDate.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>
     /// 두 run 사이의 변경 기록이 메타데이터와 상태 변경을 대상별 시간순으로 계약대로 내보내는지 확인합니다.
     /// </summary>
     [Test]

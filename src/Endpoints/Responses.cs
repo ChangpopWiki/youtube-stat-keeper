@@ -419,3 +419,60 @@ public sealed record RunValuesResponse(
     int RunId,
     DateOnly RecordedDate,
     IReadOnlyDictionary<string, object?> Values);
+
+/// <summary>
+/// GET /view-growth의 응답 본문인 조회수 증가 순위입니다.
+/// </summary>
+/// <param name="From">비교의 시작 run. 성공한 run이 없으면 null.</param>
+/// <param name="To">비교의 끝 run. 성공한 run이 없으면 null.</param>
+/// <param name="Total">limit로 자르기 전, 증가량을 구한 영상 수.</param>
+/// <param name="Excluded">끝 run에서 조회했지만 시작이나 끝의 조회수를 알 수 없어 뺀 영상 수.</param>
+/// <param name="Items">증가량 내림차순의 영상 목록.</param>
+public sealed record ViewGrowthResponse(
+    RunPointResponse? From,
+    RunPointResponse? To,
+    int Total,
+    int Excluded,
+    IReadOnlyList<ViewGrowthItemResponse> Items);
+
+/// <summary>
+/// 비교에 쓴 run과 그 수집 시각입니다.
+/// </summary>
+/// <param name="RunId">run의 ID.</param>
+/// <param name="CollectedAt">run의 시작 UTC 시각.</param>
+public sealed record RunPointResponse(int RunId, DateTime CollectedAt)
+{
+    /// <summary>
+    /// run 엔티티를 응답으로 바꿉니다.
+    /// </summary>
+    /// <param name="run">run 엔티티.</param>
+    /// <returns>run과 수집 시각.</returns>
+    public static RunPointResponse From(Run run) => new(run.Id, run.StartedAt);
+}
+
+/// <summary>
+/// GET /view-growth의 항목인 영상 하나의 조회수 증가입니다.
+/// </summary>
+/// <param name="VideoId">영상 ID.</param>
+/// <param name="Title">영상 제목.</param>
+/// <param name="ChannelId">영상을 올린 채널 ID.</param>
+/// <param name="ChannelTitle">영상을 올린 채널 제목.</param>
+/// <param name="PublishedAt">게시한 UTC 시각.</param>
+/// <param name="DurationSeconds">영상 길이(초).</param>
+/// <param name="PrivacyStatus">공개 상태.</param>
+/// <param name="Status">현재 추적 상태.</param>
+/// <param name="FromViewCount">시작 run의 조회수. 시작 run 뒤에 게시한 영상이면 0.</param>
+/// <param name="ToViewCount">끝 run의 조회수.</param>
+/// <param name="Growth">늘어난 조회수. 조회수가 줄었으면 음수.</param>
+public sealed record ViewGrowthItemResponse(
+    string VideoId,
+    string Title,
+    string ChannelId,
+    string ChannelTitle,
+    DateTime? PublishedAt,
+    int DurationSeconds,
+    string? PrivacyStatus,
+    TrackingStatus Status,
+    long FromViewCount,
+    long ToViewCount,
+    long Growth);
