@@ -33,6 +33,7 @@
 | 대상 | part | 저장 필드 | 용도 |
 |---|---|---|---|
 | video | `snippet` | title, channel_id, channel_title, published_at, tags, description, category_id | 기본 정보 |
+| video | `snippet` | thumbnail_url(가장 큰 썸네일) | 위키의 공유 이미지. 영상마다 있는 크기가 달라 video_id만으로는 가장 큰 썸네일의 URL을 알 수 없음 |
 | video | `contentDetails` | duration, region_allowed, region_blocked(국가 코드 정렬), is_age_restricted | 국가 차단·연령 제한은 재생/임베드 가능 여부를 좌우 |
 | video | `statistics` | view/like/comment count | 통계 |
 | video | `status` | privacy_status, embeddable, made_for_kids | 비공개는 API가 반환하지 않아 Unavailable이 되지만 일부공개(unlisted)는 반환되므로 공개와 구별하려면 필요. 아동용 지정은 댓글 비활성화(comment_count null)의 원인 |
@@ -40,7 +41,7 @@
 | channel | `snippet` | title, description, custom_url, published_at | 기본 정보 |
 | channel | `statistics` | subscriber/view/video count, hidden_subscriber_count | subscriber_count null이 비공개 설정인지 구분 |
 
-요청하지 않는 part: `topicDetails`, `localizations`, `recordingDetails`, `player`, `paidProductPlacementDetails`. 동시 시청자 수는 실시간 값이라 간격을 두고 찍는 스냅샷에 무의미하고, 썸네일 URL은 video_id로 결정되며 교체를 감지하지 못하므로 저장하지 않는다.
+요청하지 않는 part: `topicDetails`, `localizations`, `recordingDetails`, `player`, `paidProductPlacementDetails`. 동시 시청자 수는 실시간 값이라 간격을 두고 찍는 스냅샷에 무의미하므로 저장하지 않는다.
 
 ## 3. 데이터 모델 (개념 설계)
 
@@ -61,6 +62,8 @@
 
 §2 표의 정적 필드와 최신 통계, 추적 상태 `status`(Available | Unavailable | Untracked)를 가진다. "이 영상 지금 어떤 상태인가"에 대한 단일 진입점.
 불변식: `status` = 해당 영상 `video_status_history`의 마지막 값. 이용 불가/추적 제외 시 통계는 마지막 공개 상태를 그대로 유지한다.
+
+썸네일 URL은 정적 필드로 보지 않고 최신 값만 둔다. 이미지를 교체해도 URL은 그대로여서 이력이 교체를 보여 주지 못하고, URL은 YouTube에 있는 크기가 달라질 때만 바뀌므로 메타데이터 이력에 섞으면 "메타데이터가 언제 바뀌었나" 조회가 오염된다.
 
 ### `video_metadata_history` — 정적 필드 변경 스냅샷
 

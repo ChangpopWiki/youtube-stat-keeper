@@ -60,6 +60,32 @@ public class VideoWriterTests : IDisposable
     }
 
     /// <summary>
+    /// 썸네일 URL이 바뀌면 최신 값으로 갱신하되, 메타데이터 변경으로 세거나 이력을 더하지 않는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task UpsertAsync_ThumbnailUrlChange_UpdatesWithoutHistory()
+    {
+        // Arrange
+        // 썸네일이 640x480까지만 있는 영상을 반영해 둡니다.
+        await using AppDbContext dbContext = database.CreateContext();
+        var writer = new VideoWriter(dbContext, TimeProvider.System);
+        VideoDto dto = BaseVideoDto() with { ThumbnailUrl = "https://example.com/standard.jpg" };
+        await UpsertInNewRunAsync(dbContext, writer, dto);
+
+        // Act
+        // 다음 run에서 더 큰 썸네일이 생긴 것으로 반영합니다.
+        UpsertResult second = await UpsertInNewRunAsync(
+            dbContext, writer, dto with { ThumbnailUrl = "https://example.com/maxres.jpg" });
+
+        // Assert
+        // 변경으로 세지 않고, 메타데이터 이력은 하나, 현재 값은 새 URL이어야 합니다.
+        await Assert.That(second).IsEqualTo(new UpsertResult(NewCount: 0, MetadataChangeCount: 0));
+        await using AppDbContext verifyContext = database.CreateContext();
+        await Assert.That(await verifyContext.VideoMetadataHistories.CountAsync()).IsEqualTo(1);
+        await Assert.That((await verifyContext.Videos.SingleAsync()).ThumbnailUrl).IsEqualTo("https://example.com/maxres.jpg");
+    }
+
+    /// <summary>
     /// 메타데이터 필드 하나만 바뀌어도 변경으로 세고 이력을 더하는지 확인합니다.
     /// </summary>
     [Test]

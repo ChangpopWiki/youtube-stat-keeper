@@ -10,12 +10,14 @@ namespace YoutubeStatKeeper.Service.YouTube;
 /// <param name="ViewCount">조회수.</param>
 /// <param name="LikeCount">좋아요 수.</param>
 /// <param name="CommentCount">댓글 수.</param>
+/// <param name="ThumbnailUrl">가장 큰 썸네일의 URL.</param>
 public record VideoDto(
     string VideoId,
     VideoMetadata Metadata,
     long? ViewCount,
     long? LikeCount,
-    long? CommentCount) : IYouTubeResource<VideoMetadata>
+    long? CommentCount,
+    string? ThumbnailUrl = null) : IYouTubeResource<VideoMetadata>
 {
     /// <inheritdoc/>
     string IYouTubeResource<VideoMetadata>.Id => VideoId;

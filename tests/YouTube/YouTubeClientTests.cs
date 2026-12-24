@@ -1,3 +1,4 @@
+using Google.Apis.YouTube.v3.Data;
 using Microsoft.Extensions.Options;
 using YoutubeStatKeeper.Service.YouTube;
 
@@ -31,6 +32,54 @@ public class YouTubeClientTests
         // Assert
         // 기대한 초여야 합니다.
         await Assert.That(result).IsEqualTo(expected);
+    }
+
+    /// <summary>
+    /// 응답에 담긴 크기 가운데 가장 큰 썸네일의 URL을 고르는지 확인합니다.
+    /// </summary>
+    /// <param name="sizes">응답에 담긴 크기. 콤마로 잇습니다.</param>
+    /// <param name="expected">기대하는 URL.</param>
+    [Test]
+    [Arguments("default,medium,high,standard,maxres", "https://example.com/maxres.jpg")]
+    [Arguments("default,medium,high,standard", "https://example.com/standard.jpg")]
+    [Arguments("default,medium,high", "https://example.com/high.jpg")]
+    [Arguments("default,medium", "https://example.com/medium.jpg")]
+    [Arguments("default", "https://example.com/default.jpg")]
+    [Arguments("", null)]
+    public async Task GetLargestThumbnailUrl_AvailableSizes_ReturnsLargest(string sizes, string? expected)
+    {
+        // Arrange
+        // 주어진 크기만 담은 응답을 준비합니다.
+        string[] available = sizes.Split(',');
+        Thumbnail? Of(string size) =>
+            available.Contains(size) ? new Thumbnail { Url = $"https://example.com/{size}.jpg" } : null;
+        var thumbnails = new ThumbnailDetails
+        {
+            Default__ = Of("default"),
+            Medium = Of("medium"),
+            High = Of("high"),
+            Standard = Of("standard"),
+            Maxres = Of("maxres"),
+        };
+
+        // Act
+        // 가장 큰 썸네일을 고릅니다.
+        string? result = YouTubeClient.GetLargestThumbnailUrl(thumbnails);
+
+        // Assert
+        // 담긴 크기 가운데 가장 큰 것이어야 합니다.
+        await Assert.That(result).IsEqualTo(expected);
+    }
+
+    /// <summary>
+    /// 응답에 썸네일 정보가 없으면 null을 반환하는지 확인합니다.
+    /// </summary>
+    [Test]
+    public async Task GetLargestThumbnailUrl_NoThumbnails_ReturnsNull()
+    {
+        // Act & Assert
+        // 고를 썸네일이 없으므로 null이어야 합니다.
+        await Assert.That(YouTubeClient.GetLargestThumbnailUrl(null)).IsNull();
     }
 
     /// <summary>

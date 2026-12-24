@@ -104,7 +104,7 @@ public class ApiEndpointTests
     public async Task GetVideo_ExistingVideo_ReturnsContractShape()
     {
         // Arrange
-        // 태그·국가 코드가 있는 이용 불가 영상을 넣습니다.
+        // 태그·국가 코드·썸네일이 있는 이용 불가 영상을 넣습니다.
         await using var factory = new ApiFactory();
         await factory.SeedAsync(dbContext =>
         {
@@ -112,6 +112,7 @@ public class ApiEndpointTests
             {
                 VideoId = "v1",
                 Metadata = new VideoMetadata("Title", "c1", "Ch", Published, 3723, Tags: "a,b", RegionAllowed: "JP,KR"),
+                ThumbnailUrl = "https://i.ytimg.com/vi/v1/maxresdefault.jpg",
                 Status = TrackingStatus.Unavailable,
                 UpdatedAt = DateTime.UtcNow,
             });
@@ -130,6 +131,8 @@ public class ApiEndpointTests
             .IsEquivalentTo(new string?[] { "a", "b" });
         await Assert.That(json.GetProperty("regionAllowed").GetArrayLength()).IsEqualTo(2);
         await Assert.That(json.GetProperty("regionBlocked").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(json.GetProperty("thumbnailUrl").GetString())
+            .IsEqualTo("https://i.ytimg.com/vi/v1/maxresdefault.jpg");
         await Assert.That(json.GetProperty("status").GetString()).IsEqualTo("Unavailable");
         await Assert.That(json.GetProperty("publishedAt").GetString()?.EndsWith('Z')).IsTrue();
         await Assert.That(json.TryGetProperty("updatedAt", out _)).IsFalse();

@@ -102,7 +102,7 @@ public abstract class TrackedWriter<TEntity, TDto, TMetadata>(AppDbContext dbCon
     protected abstract TEntity NewEntity(TDto dto);
 
     /// <summary>
-    /// API가 반환한 통계를 현재 상태 행에 옮깁니다.
+    /// API가 반환한 통계와, 메타데이터가 아니어서 최신 값만 두는 값을 현재 상태 행에 옮깁니다.
     /// </summary>
     /// <param name="entity">대상 현재 상태 행.</param>
     /// <param name="dto">API가 반환한 대상.</param>

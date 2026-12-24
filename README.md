@@ -183,6 +183,7 @@ docker buildx build --build-arg RUNTIME_UID=1001 --build-arg RUNTIME_GID=1001 -t
 - `ids`는 다른 파라미터와 함께 쓸 수 없다. 영상은 요청한 순서대로 반환하고, 기록이 없거나 형식이 틀린 ID는 `missing`에 담는다.
 - 영상·채널 목록의 `runId`, `collectedAt`은 마지막으로 성공한 run. `Available`이 아닌 대상의 통계는 마지막으로 조회된 때의 값이다.
 - 영상의 `statusSince`는 지금 추적 상태를 처음 기록한 run의 시작 시각. `Unavailable`이면 그 run과 바로 앞 run 사이에 볼 수 없게 된 것이다. 최근에 볼 수 없게 된 영상은 `status=Unavailable&sort=-statusSince`로 찾는다.
+- 영상의 `thumbnailUrl`은 유튜브에 실제로 있는 가장 큰 썸네일의 주소이고, `GET /videos/{videoId}`에만 담는다. 크기는 영상에 따라 1280x720, 640x480, 480x360 등이다. 이 값이 생긴 뒤로 수집된 적이 없는 영상은 `null`이다. 최신 값만 두므로 메타데이터 이력과 변경 기록에는 나오지 않는다.
 - 채널의 `viewCount`, `videoCount`는 채널 전체의 값이고, `trackedVideoCount`는 그 채널이 올린 영상 가운데 소스에 있는 영상 수. 일부공개 영상만 올린 채널은 `viewCount`가 0일 수 있다.
 - 조회수 증가 순위는 `to` 날짜(KST, 생략 시 마지막 성공 run의 날짜)까지의 마지막 성공 run과, 그 `days`일 전(기본 7, 최대 3650) 날짜까지의 마지막 성공 run을 비교한다. 그만큼 오래된 run이 없으면 첫 성공 run과 비교한다. `to`가 마지막 run보다 늦으면 비교 기간이 짧아지거나 순위가 비므로, 최신 순위는 `to` 없이 요청한다. `limit`는 기본 10, 최대 100.
 - 조회수 증가 순위의 실제 비교 기간은 수집이 빠졌으면 `days`보다 길 수 있으므로, 화면에는 응답의 `from`, `to`에 담긴 `collectedAt`을 표시한다.

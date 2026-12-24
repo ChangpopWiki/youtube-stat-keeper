@@ -71,7 +71,7 @@ run 하나는 Fetch → Guard → Apply 순서로 진행합니다(`RunPipeline`)
 
 | 용어 | 테이블 / C# 모델 | 뜻 |
 |---|---|---|
-| 현재 상태 행 | `videos`, `channels` / `Video`, `Channel` | 추적 대상마다 하나씩 있는 행입니다. 최신 메타데이터, 최신 통계, 추적 상태를 담습니다. |
+| 현재 상태 행 | `videos`, `channels` / `Video`, `Channel` | 추적 대상마다 하나씩 있는 행입니다. 최신 메타데이터, 최신 통계, 추적 상태를 담습니다. 썸네일 URL처럼 이력을 남기지 않는 값도 여기에만 둡니다. |
 | 메타데이터 | (현재 상태 행과 이력 행의 컬럼) / `VideoMetadata`, `ChannelMetadata` | 제목, 설명, 태그처럼 통계가 아닌 정적 필드를 묶은 것입니다. 값으로 비교해 변경을 감지합니다. |
 | 메타데이터 이력 | `video_metadata_history`, `channel_metadata_history` / `VideoMetadataHistory`, `ChannelMetadataHistory` | 메타데이터가 바뀔 때마다 그 시점의 메타데이터 전체를 복제해 남기는 행입니다. 바뀐 필드만이 아니라 전체를 남깁니다. |
 | 상태 이력 | `video_status_history`, `channel_status_history` / `VideoStatusHistory`, `ChannelStatusHistory` | 상태 전이마다 한 행씩 남기는 기록입니다. |

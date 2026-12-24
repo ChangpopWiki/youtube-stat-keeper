@@ -31,6 +31,12 @@ public class Video : ITrackedEntity<VideoMetadata>
     public long? CommentCount { get; set; }
 
     /// <summary>
+    /// 가장 큰 썸네일의 URL을 가져오거나 설정합니다. 아직 수집하지 않았거나 API가 값을 주지 않으면 null입니다.
+    /// 이미지를 교체해도 URL은 그대로이고 있는 크기가 달라질 때만 바뀌므로, 메타데이터에 넣지 않고 최신 값만 둡니다.
+    /// </summary>
+    public string? ThumbnailUrl { get; set; }
+
+    /// <summary>
     /// 추적 상태를 가져오거나 설정합니다.
     /// </summary>
     public TrackingStatus Status { get; set; } = TrackingStatus.Available;

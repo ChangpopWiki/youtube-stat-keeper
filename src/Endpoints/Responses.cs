@@ -27,6 +27,7 @@ namespace YoutubeStatKeeper.Service.Endpoints;
 /// <param name="ScheduledStartAt">라이브 예정 시작 UTC 시각.</param>
 /// <param name="ActualStartAt">라이브 실제 시작 UTC 시각.</param>
 /// <param name="ActualEndAt">라이브 실제 종료 UTC 시각.</param>
+/// <param name="ThumbnailUrl">실제로 있는 가장 큰 썸네일의 URL. 아직 수집하지 않았으면 null.</param>
 /// <param name="ViewCount">조회수.</param>
 /// <param name="LikeCount">좋아요 수.</param>
 /// <param name="CommentCount">댓글 수.</param>
@@ -51,6 +52,7 @@ public sealed record VideoResponse(
     DateTime? ScheduledStartAt,
     DateTime? ActualStartAt,
     DateTime? ActualEndAt,
+    string? ThumbnailUrl,
     long? ViewCount,
     long? LikeCount,
     long? CommentCount,
@@ -73,7 +75,7 @@ public sealed record VideoResponse(
             metadata.PrivacyStatus, metadata.Embeddable, metadata.MadeForKids,
             metadata.GetRegionAllowed(), metadata.GetRegionBlocked(), metadata.IsAgeRestricted,
             metadata.ScheduledStartAt, metadata.ActualStartAt, metadata.ActualEndAt,
-            video.ViewCount, video.LikeCount, video.CommentCount, video.Status, statusSince);
+            video.ThumbnailUrl, video.ViewCount, video.LikeCount, video.CommentCount, video.Status, statusSince);
     }
 }
 

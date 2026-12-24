@@ -76,7 +76,8 @@ public class YouTubeClient : IYouTubeClient, IDisposable
                 ActualEndAt: SafeGetUtc(() => v.LiveStreamingDetails?.ActualEndTimeDateTimeOffset)),
             ViewCount: (long?)v.Statistics?.ViewCount,
             LikeCount: (long?)v.Statistics?.LikeCount,
-            CommentCount: (long?)v.Statistics?.CommentCount
+            CommentCount: (long?)v.Statistics?.CommentCount,
+            ThumbnailUrl: GetLargestThumbnailUrl(v.Snippet?.Thumbnails)
         )).ToList();
     }
 
@@ -140,6 +141,14 @@ public class YouTubeClient : IYouTubeClient, IDisposable
         try { return getter()?.UtcDateTime; }
         catch { return null; }
     }
+
+    /// <summary>
+    /// 가장 큰 썸네일의 URL을 고릅니다. API는 실제로 있는 크기만 담아 주므로, 큰 크기부터 찾습니다.
+    /// </summary>
+    /// <param name="thumbnails">API가 준 크기별 썸네일.</param>
+    /// <returns>가장 큰 썸네일의 URL. 썸네일이 없으면 null.</returns>
+    internal static string? GetLargestThumbnailUrl(ThumbnailDetails? thumbnails) =>
+        (thumbnails?.Maxres ?? thumbnails?.Standard ?? thumbnails?.High ?? thumbnails?.Medium ?? thumbnails?.Default__)?.Url;
 
     /// <summary>
     /// ISO 8601 기간 문자열(PT1H2M3S 등)을 초로 바꿉니다.

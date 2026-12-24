@@ -26,7 +26,7 @@ public class VideoWriter(AppDbContext dbContext, TimeProvider time)
     protected override Video NewEntity(VideoDto dto) => new() { VideoId = dto.VideoId, Metadata = dto.Metadata };
 
     /// <summary>
-    /// 기록기가 영상을 추가하거나 갱신할 때 호출하며, 여기서는 조회수·좋아요 수·댓글 수를 영상 행에 옮깁니다.
+    /// 기록기가 영상을 추가하거나 갱신할 때 호출하며, 여기서는 조회수·좋아요 수·댓글 수와 썸네일 URL을 영상 행에 옮깁니다.
     /// </summary>
     /// <param name="entity">대상 영상 행.</param>
     /// <param name="dto">API가 반환한 영상.</param>
@@ -35,6 +35,7 @@ public class VideoWriter(AppDbContext dbContext, TimeProvider time)
         entity.ViewCount = dto.ViewCount;
         entity.LikeCount = dto.LikeCount;
         entity.CommentCount = dto.CommentCount;
+        entity.ThumbnailUrl = dto.ThumbnailUrl;
     }
 
     /// <summary>

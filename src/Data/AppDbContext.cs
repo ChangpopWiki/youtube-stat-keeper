@@ -133,6 +133,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.Property(e => e.ViewCount).HasColumnName("view_count");
             entity.Property(e => e.LikeCount).HasColumnName("like_count");
             entity.Property(e => e.CommentCount).HasColumnName("comment_count");
+            entity.Property(e => e.ThumbnailUrl).HasColumnName("thumbnail_url");
             entity.Property(e => e.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(EnumMaxLength);
             entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
         });
